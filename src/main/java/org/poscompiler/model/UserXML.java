@@ -4,10 +4,10 @@ import jakarta.xml.bind.annotation.XmlAccessType;
 import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlElement;
 import jakarta.xml.bind.annotation.XmlType;
-import jakarta.xml.bind.annotation.adapters.XmlJavaTypeAdapter;
 import lombok.Data;
+import org.poscompiler.constants.Constants;
+
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Data
@@ -42,25 +42,25 @@ public class UserXML {
 
     private static final String NS = "http://www.enactor.com/retail";
 
-    @XmlJavaTypeAdapter(LocalDateTimeAdapter.class)
+    //@XmlJavaTypeAdapter(LocalDateTimeAdapter.class)
     @XmlElement(namespace = NS)
-    private LocalDateTime dateTimeActivated;
+    private String dateTimeActivated;
 
-    @XmlJavaTypeAdapter(LocalDateTimeAdapter.class)
+    //@XmlJavaTypeAdapter(LocalDateTimeAdapter.class)
     @XmlElement(namespace = NS)
-    private LocalDateTime dateTimeDeactivated;
-
-    @XmlElement(namespace = NS)
-    private Boolean disabled;
+    private String dateTimeDeactivated;
 
     @XmlElement(namespace = NS)
-    private Boolean disallowMultiLocationSignOn;
+    private String disabled;
 
     @XmlElement(namespace = NS)
-    private Boolean cardSignOnOnly;
+    private String disallowMultiLocationSignOn;
 
     @XmlElement(namespace = NS)
-    private Boolean skipPasswordIfCard;
+    private String cardSignOnOnly;
+
+    @XmlElement(namespace = NS)
+    private String skipPasswordIfCard;
 
     @XmlElement(namespace = NS)
     private String displayName;
@@ -69,10 +69,10 @@ public class UserXML {
     private String employeeId;
 
     @XmlElement(namespace = NS)
-    private Integer inactivityDelay;
+    private String inactivityDelay;
 
     @XmlElement(namespace = NS)
-    private Integer maintenanceInactivityDelay;
+    private String maintenanceInactivityDelay;
 
     @XmlElement(namespace = NS)
     private String localeId;
@@ -84,13 +84,14 @@ public class UserXML {
     private String password;
 
     @XmlElement(namespace = NS)
-    private Integer passwordExpiryTime;
+    private String passwordExpiryTime;
+
+    //@XmlJavaTypeAdapter(LocalDateTimeAdapter.class)
+    @XmlElement(namespace = NS)
+    private String passwordLastChanged;
 
     @XmlElement(namespace = NS)
-    private LocalDateTime passwordLastChanged;
-
-    @XmlElement(namespace = NS)
-    private Boolean forceChangePassword;
+    private String forceChangePassword;
 
     @XmlElement(name = "roleId", namespace = NS)
     private List<UserRoleXML> roleId;
@@ -108,7 +109,7 @@ public class UserXML {
     private String templateKey;
 
     @XmlElement(namespace = NS, required = true)
-    private boolean isTemplate;
+    private String isTemplate;
 
     @XmlElement(namespace = NS)
     private String emailAddress;
@@ -117,7 +118,32 @@ public class UserXML {
     private String emailPassword;
 
     public UserXML() {
-        this.dateTimeActivated = LocalDateTime.now();
-        this.isTemplate = false;
+        this.dateTimeActivated = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.dateTimeDeactivated = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.disabled = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.disallowMultiLocationSignOn = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.cardSignOnOnly = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.skipPasswordIfCard = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.displayName = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.employeeId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.inactivityDelay = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.maintenanceInactivityDelay = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.localeId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.locationId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.password = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.passwordExpiryTime = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.passwordLastChanged = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.forceChangePassword = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+
+        // Inicialización de colecciones y objetos anidados para evitar Nulls
+        this.roleId = new java.util.ArrayList<>();
+        this.address = new AddressXML();
+        this.userName = new UserNameXml();
+
+        this.userId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.templateKey = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.isTemplate = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;;
+        this.emailAddress = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        this.emailPassword = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
     }
 }
