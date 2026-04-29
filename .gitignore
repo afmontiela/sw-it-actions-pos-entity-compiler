@@ -40,3 +40,6 @@ lib/
 
 ### test ##
 examples/
+
+## Maven jar dependencies###
+dependency-reduced-pom.xml
