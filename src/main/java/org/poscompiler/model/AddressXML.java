@@ -4,17 +4,14 @@ import jakarta.xml.bind.annotation.XmlAccessType;
 import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlElement;
 import jakarta.xml.bind.annotation.XmlType;
-import lombok.Setter;
+import lombok.Data;
+import org.poscompiler.constants.Constants;
 
-@Setter
+@Data
 @XmlAccessorType(XmlAccessType.FIELD)
 @XmlType(propOrder = {
-        "countryCodeId", // El XSD dice countryCodeId, antes tenías countryCode
+        "countryCodeId",
         "typeId",
-        "email",
-        "mobilePhone",
-        "postCode",
-        "town",
         "isTemplate"
 })
 public class AddressXML {
@@ -25,17 +22,11 @@ public class AddressXML {
     private String typeId;
 
     @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String email;
-
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String mobilePhone;
-
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String postCode;
-
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String town;
-
-    @XmlElement(namespace = "http://www.enactor.com/retail")
     private boolean isTemplate;
+
+    public AddressXML() {
+        countryCodeId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        typeId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        isTemplate = false;
+    }
 }
