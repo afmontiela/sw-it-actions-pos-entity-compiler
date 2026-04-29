@@ -5,14 +5,13 @@ import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlElement;
 import jakarta.xml.bind.annotation.XmlType;
 import lombok.Setter;
+import org.poscompiler.constants.Constants;
 
 @Setter
 @XmlAccessorType(XmlAccessType.FIELD)
 @XmlType(propOrder = {
         "surname",
         "forename",
-        "title",
-        "sex"
 })
 public class UserNameXml {
     @XmlElement(namespace = "http://www.enactor.com/retail")
@@ -21,10 +20,8 @@ public class UserNameXml {
     @XmlElement(namespace = "http://www.enactor.com/retail")
     private String forename;
 
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String title;
-
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String sex;
-
+    public UserNameXml() {
+        surname = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+        forename = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
+    }
 }
