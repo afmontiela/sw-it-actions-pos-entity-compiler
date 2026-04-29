@@ -1,4 +1,4 @@
-package org.poscompiler.model;
+package org.poscompiler.dto;
 
 import lombok.Data;
 

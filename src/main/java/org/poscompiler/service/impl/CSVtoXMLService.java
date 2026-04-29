@@ -1,6 +1,7 @@
 package org.poscompiler.service.impl;
 
 import com.opencsv.CSVReader;
+import org.poscompiler.dto.LayoutPOS;
 import org.poscompiler.model.*;
 import org.poscompiler.service.CsvConverter;
 
@@ -30,23 +31,23 @@ public class CSVtoXMLService implements CsvConverter {
                 LayoutPOS dto = new LayoutPOS(line);
 
                 UserXML userXml = new UserXML();
+                // TODO: mover lógica DTO a otro lado...
                 userXml.setUserId(dto.getUserId());
                 userXml.setPassword(dto.getApplicationPassword());
                 userXml.setLocationId(dto.getStore());
 
                 // Mapeo de Nombre
                 UserNameXml name = new UserNameXml();
+                // TODO: Mover lógica de dto
                 name.setSurname(dto.getUserName());
                 userXml.setUserName(name);
 
-                // Mapeo de Dirección
+                // Mapeo de Direccion, no existe en el .csv
                 AddressXML addr = new AddressXML();
-                addr.setTemplate(false);
                 userXml.setAddress(addr);
 
+                // el campo role no existe en el .csv
                 UserRoleXML role = new UserRoleXML();
-                role.setRoleId("DEFAULT");
-                role.setRegionId("REGION");
                 userXml.setRoleId(List.of(role));
 
                 usersList.add(userXml);
