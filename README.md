@@ -24,7 +24,16 @@ This compiler reads CSV files containing POS (Point of Sale) user layout data an
 mvn clean package
 ```
 
-> **Note**: The main class currently uses hardcoded paths. Update `src/main/java/org/poscompiler/Main.java` to accept CLI arguments for custom input/output paths.
+## Run
+
+```bash
+java -jar pos-compiler.jar <csvPath> <xsdPath> <outputDir>
+```
+
+### Example
+```bash
+java -jar target/pos-entity-compiler-1.0.0.jar "examples/LayoutPOS/00000001 Vendedor/1550515287225.csv" "src/main/resources/schema/user-schema.xsd" "examples/output"
+```
 
 ## How It Works
 
