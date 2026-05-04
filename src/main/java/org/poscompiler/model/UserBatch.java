@@ -14,12 +14,6 @@ import java.util.List;
 @XmlRootElement(name = "Batch", namespace = "http://www.enactor.com/retail")
 @XmlAccessorType(XmlAccessType.FIELD)
 public class UserBatch {
-
     @XmlElement(name = "user", namespace = "http://www.enactor.com/retail")
     private List<UserXML> users;
-
-    public UserBatch() {}
-    public UserBatch(List<UserXML> users) {
-        this.users = users;
-    }
 }
