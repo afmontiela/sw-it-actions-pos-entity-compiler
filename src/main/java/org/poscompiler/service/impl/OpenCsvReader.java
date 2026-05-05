@@ -4,6 +4,7 @@ import com.opencsv.CSVReader;
 import com.opencsv.exceptions.CsvValidationException;
 import org.poscompiler.dto.LayoutPOS;
 import org.poscompiler.service.CsvReader;
+import org.poscompiler.service.ScanFolder;
 
 import java.io.FileReader;
 import java.io.IOException;
@@ -23,6 +24,17 @@ public class OpenCsvReader implements CsvReader {
             }
         } catch (IOException | CsvValidationException e) {
             throw new RuntimeException("Error reading CSV: " + e.getMessage(), e);
+        }
+        return records;
+    }
+
+    @Override
+    public List<LayoutPOS> scanFolder(String folderPath) {
+        ScanFolder scanFolder = new ScanFolderImpl();
+        List<LayoutPOS> records = new ArrayList<>();
+        for (String csvPath : scanFolder.getCSVRoutes(folderPath)) {
+            List<LayoutPOS> rec = this.read(csvPath);
+            records.addAll(rec);
         }
         return records;
     }

@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface CsvReader {
     List<LayoutPOS> read(String csvPath);
+    List<LayoutPOS> scanFolder(String folderPath);
 }
