@@ -12,6 +12,7 @@ This compiler reads CSV files containing POS (Point of Sale) user layout data an
 - **XSD Validation**: Validates output XML against a user schema
 - **JAXB Marshalling**: Uses Jakarta XML Bind for XML generation
 - **OpenCSV Integration**: Reliable CSV parsing
+- **SOLID Architecture**: Interface-driven design with dependency injection
 
 ## Requirements
 
@@ -27,77 +28,95 @@ mvn clean package
 ## Run
 
 ```bash
-java -jar pos-compiler.jar <csvPath> <xsdPath> <outputDir>
+java -jar pos-entity-compiler-1.0.0.jar <csvPath> <xsdPath> <outputDir>
 ```
 
 ### Example
+
 ```bash
 java -jar target/pos-entity-compiler-1.0.0.jar "examples/LayoutPOS/00000001 Vendedor/1550515287225.csv" "src/main/resources/schema/user-schema.xsd" "examples/output"
 ```
 
-## How It Works
+## Architecture
 
-### Architecture
+### Service Interfaces
 
-| Component | Description |
-|-----------|-------------|
-| `Main.java` | Entry point that invokes the converter |
-| `CSVtoXMLService` | Core service that reads CSV and produces XML |
-| `LayoutPOS` | DTO model representing CSV row data |
-| `UserXML` | JAXB model for XML output structure |
-| `user-schema.xsd` | XSD schema for XML validation |
+| Interface | Responsibility |
+|-----------|----------------|
+| `CsvReader` | Reads CSV files and returns `List<LayoutPOS>` |
+| `UserMapper` | Maps `LayoutPOS` records to `UserXML` models |
+| `UserIdGenerator` | Generates unique user IDs |
+| `XmlMarshaller` | Marshals `UserBatch` to validated XML |
+| `CsvConverter` | Orchestrates the full conversion pipeline |
+| `ProfileRoleService` | Maps POS template IDs to Enactor profile roles |
+
+### Implementations
+
+| Class | Interface |
+|-------|-----------|
+| `OpenCsvReader` | `CsvReader` |
+| `LayoutPosUserMapper` | `UserMapper` |
+| `RandomUserIdGenerator` | `UserIdGenerator` |
+| `JaxbXmlMarshaller` | `XmlMarshaller` |
+| `CSVtoXMLService` | `CsvConverter` |
+| `ProfileRoleServiceDictImpl` | `ProfileRoleService` |
 
 ### Data Flow
 
 ```
-CSV File → CSVtoXMLService → JAXB Marshaller → XSD Validation → XML Output
-```
-
-1. **Input**: CSV files
-2. **Processing**: 
-   - Reads CSV skipping header row
-   - Maps each row to `UserXML` model
-   - Sets userId, password, location, name, address, and role
-3. **Output**: Validated XML
-
-### Sample CSV Structure
-
-```csv
-USER_ID,APPLICATION_PASSWORD,STORE,USER_NAME,...
-10001,pass123,001,Juan Perez,...
-```
-
-### Output XML Structure
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<userBatch>
-    <users>
-        <userId>10001</userId>
-        <password>pass123</password>
-        <locationId>001</locationId>
-        <userName>
-            <surname>Juan Perez</surname>
-        </userName>
-        ...
-    </users>
-</userBatch>
+CSV File → CsvReader → List<LayoutPOS>
+                      ↓
+              UserMapper (per record)
+              ├── UserIdGenerator → unique ID
+              ├── ProfileRoleService → template key
+              └── DTO fields → UserXML properties
+                      ↓
+               List<UserXML> → UserBatch
+                      ↓
+               XmlMarshaller → XSD Validation → XML Output
 ```
 
 ## Project Structure
 
 ```
 pos-entity-compiler/
-├── pom.xml                    # Maven configuration
+├── pom.xml
 ├── src/main/
 │   ├── java/org/poscompiler/
-│   │   ├── Main.java          # Entry point
-│   │   ├── model/             # Data models (UserXML, LayoutPOS, etc.)
-│   │   └── service/           # CSV conversion services
+│   │   ├── Main.java                      # Entry point / composition root
+│   │   ├── constants/
+│   │   │   └── Constants.java             # Shared constants
+│   │   ├── dto/
+│   │   │   └── LayoutPOS.java             # CSV row DTO
+│   │   ├── model/                         # JAXB XML-bound models
+│   │   │   ├── UserBatch.java             # Root element (<retail:Batch>)
+│   │   │   ├── UserXML.java               # User entity
+│   │   │   ├── UserNameXml.java           # Nested name structure
+│   │   │   ├── AddressXML.java            # Nested address structure
+│   │   │   ├── TimePeriodXML.java         # Weekly schedule periods
+│   │   │   ├── UserRoleXML.java           # Role/region mapping
+│   │   │   ├── ProfileRole.java           # Template ID → profile mapping
+│   │   │   └── LocalDateTimeAdapter.java  # JAXB date adapter
+│   │   └── service/
+│   │       ├── CsvConverter.java          # Conversion orchestrator interface
+│   │       ├── CsvReader.java             # CSV reading interface
+│   │       ├── UserMapper.java            # DTO → model mapping interface
+│   │       ├── UserIdGenerator.java       # ID generation interface
+│   │       ├── XmlMarshaller.java         # XML marshalling interface
+│   │       ├── ProfileRoleService.java    # Profile lookup interface
+│   │       └── impl/
+│   │           ├── CSVtoXMLService.java           # Orchestration
+│   │           ├── OpenCsvReader.java             # CSV parsing
+│   │           ├── LayoutPosUserMapper.java       # DTO → XML mapping
+│   │           ├── RandomUserIdGenerator.java     # ID generation
+│   │           ├── JaxbXmlMarshaller.java         # JAXB + XSD validation
+│   │           └── ProfileRoleServiceDictImpl.java# Dictionary-based lookup
 │   └── resources/
 │       └── schema/
-│           └── user-schema.xsd # XML schema
-└── target/                   
+│           └── user-schema.xsd            # XML schema for validation
+└── examples/
+    ├── LayoutPOS/                         # Input CSV files by role
+    └── output/                            # Generated XML files
 ```
 
 ## Dependencies
@@ -105,3 +124,37 @@ pos-entity-compiler/
 - **Jakarta XML Bind** (4.0.0) - XML processing
 - **OpenCSV** (5.7.1) - CSV parsing
 - **Lombok** (1.18.34) - Code generation
+
+# Guía de Importación y Validación de Usuarios
+
+### 1. Importación del XML
+Acceda al **Estate Manager** a través del siguiente enlace para cargar el archivo:
+* **URL:** [Estate Manager](http://44.239.4.159/WebMaintenance/Layout/Standard/DesktopLayout.layout)
+* **Acción:** Diríjase a **File Import** y cargue su archivo XML.
+
+### 2. Verificación de Usuario
+Antes de continuar, asegúrese de que el usuario se haya creado correctamente en el sistema:
+* En el Estate Manager, vamos a la sección **Users**.
+* Buscamos y confirmamos que el usuario definido en el XML aparece en la lista.
+
+### 3. Sincronización en Data Broadcaster
+Una vez verificado el usuario, debemos propagar los datos a las terminales:
+1.  Vamos a **Data Broadcaster** y seleccionamos **User & Employees**.
+2.  Configuramos en Predefined Broadcast lo siguiente: `Predefined Broadcast > New build All static data`.
+3.  Ponemos en `Changes Since Date/Time` una fecha de un día anterior.
+4.  Damos clic en submit
+5.  Ahora en la pantalla Targets seleccionamos en Send To: `Send To > Regions`.
+4.  Seleccionamos las regiones: **Mexico** y **United Kingdom**.
+5.  Damos clic en submit
+5.  **Nota:** Esperamos hasta que el estado muestre **2 / 6** para confirmar que el proceso terminó.
+
+### 4. Prueba Final en Terminal (WebPos)
+Para validar que el acceso funciona en el destino final:
+* **URL:** [Terminal WebPos](http://44.239.4.159:39870/WebPos/HTMLPos/index.html)
+* **ID de Terminal:** `0261-MPOS-AXL`
+* **Acción:** En la pantalla de inicio, ingrese el **usuario y contraseña** que creamos en el XML.
+
+Puede pasar que al hacer pruebas en la terminal POS no funcione, para solucionarlo basta con borrar las cookies del 
+navegador y volver a intentarlo.
+
+> **Resultado esperado:** Si logramos iniciar sesión, el proceso se considera exitoso.
