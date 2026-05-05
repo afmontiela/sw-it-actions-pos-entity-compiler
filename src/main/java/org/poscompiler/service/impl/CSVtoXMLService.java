@@ -27,7 +27,7 @@ public class CSVtoXMLService implements CsvConverter {
         ProfileRoleService profileRoleService = new ProfileRoleServiceDictImpl();
 
         Random rand = new Random();
-        String idRandom = String.valueOf(rand.nextInt(999999));
+        String idRandom = String.valueOf(rand.nextInt(1000000, 9999999));
 
         try (CSVReader reader = new CSVReader(new FileReader(csvPath))) {
 
