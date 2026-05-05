@@ -4,7 +4,6 @@ import jakarta.xml.bind.annotation.*;
 import jakarta.xml.bind.annotation.adapters.XmlJavaTypeAdapter;
 import lombok.Getter;
 import lombok.Setter;
-import org.poscompiler.constants.Constants;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -91,29 +90,8 @@ public class UserXML {
     private List<TimePeriodXML> timePeriod;
 
     public UserXML() {
-        this.dateTimeActivated = LocalDateTime.now();
-        this.passwordLastChanged = LocalDateTime.now();
-        this.displayName = "displayName";
-        this.employeeId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.locationId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.password = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.forceChangePassword = false;
-        this.shortId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-
-        // Inicialización de objetos anidados
         this.address = new AddressXML();
-
-        this.userId = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-
-        // Inicialización de objetos anidados
         this.userName = new UserNameXml();
-
-        this.templateKey = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.isTemplate = false;
-        this.emailAccountName = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.emailAddress = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        this.emailPassword = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-
-        this.timePeriod = new ArrayList<TimePeriodXML>();
+        this.timePeriod = new ArrayList<>();
     }
 }
