@@ -34,4 +34,15 @@ public class CSVtoXMLService implements CsvConverter {
 
         xmlMarshaller.marshal(batch, xsdPath, outputPath);
     }
+
+    @Override
+    public void processFolder(String folderPath, String xsdPath, String outputPath) {
+        List<LayoutPOS> records = csvReader.scanFolder(folderPath);
+        List<UserXML> users = userMapper.map(records);
+
+        UserBatch batch = new UserBatch();
+        batch.setUsers(users);
+
+        xmlMarshaller.marshal(batch, xsdPath, outputPath);
+    }
 }
