@@ -13,17 +13,12 @@ import org.poscompiler.constants.Constants;
 @XmlAccessorType(XmlAccessType.FIELD)
 @XmlType(propOrder = {
         "surname",
-        "forename",
 })
 public class UserNameXml {
     @XmlElement(namespace = "http://www.enactor.com/retail")
     private String surname;
 
-    @XmlElement(namespace = "http://www.enactor.com/retail")
-    private String forename;
-
     public UserNameXml() {
         surname = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
-        forename = Constants.PLACE_HOLDER_ENACTOR_OUTPUT;
     }
 }

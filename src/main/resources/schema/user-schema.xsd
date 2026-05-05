@@ -10,7 +10,7 @@
     <xs:element name="Batch">
         <xs:complexType>
             <xs:sequence>
-                <xs:element ref="retail:user" maxOccurs="unbounded"/>
+                <xs:element ref="retail:user" minOccurs="0" maxOccurs="unbounded"/>
             </xs:sequence>
         </xs:complexType>
     </xs:element>
@@ -18,67 +18,28 @@
     <xs:element name="user">
         <xs:complexType>
             <xs:sequence>
-                <xs:element name="dateTimeActivated" type="xs:string" minOccurs="0"/>
-                <xs:element name="dateTimeDeactivated" type="xs:string" minOccurs="0"/>
-                <xs:element name="disabled" type="xs:string" minOccurs="0"/>
-                <xs:element name="disallowMultiLocationSignOn" type="xs:string" minOccurs="0"/>
-                <xs:element name="cardSignOnOnly" type="xs:string" minOccurs="0"/>
-                <xs:element name="skipPasswordIfCard" type="xs:string" minOccurs="0"/>
+                <xs:element name="dateTimeActivated" type="xs:dateTime" minOccurs="0"/>
+                <xs:element name="passwordLastChanged" type="xs:dateTime" minOccurs="0"/>
                 <xs:element name="displayName" type="xs:string" minOccurs="0"/>
                 <xs:element name="employeeId" type="xs:string" minOccurs="0"/>
-                <xs:element name="inactivityDelay" type="xs:string" minOccurs="0"/>
-                <xs:element name="maintenanceInactivityDelay" type="xs:string" minOccurs="0"/>
-                <xs:element name="localeId" minOccurs="0">
-                    <xs:complexType>
-                        <xs:simpleContent>
-                            <xs:extension base="xs:string">
-                                <xs:attribute name="variant" type="xs:string"/>
-                                <xs:attribute name="country" type="xs:string"/>
-                            </xs:extension>
-                        </xs:simpleContent>
-                    </xs:complexType>
-                </xs:element>
                 <xs:element name="locationId" type="xs:string" minOccurs="0"/>
-                
-                <xs:element name="password" type="xs:string" minOccurs="1"/>
-                
-                <xs:element name="passwordExpiryTime" type="xs:string" minOccurs="0"/>
-                <xs:element name="passwordLastChanged" type="xs:string" minOccurs="0"/>
-                <xs:element name="forceChangePassword" type="xs:string" minOccurs="0"/>
-                
-                <xs:element name="roleId" minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="password" type="xs:string" minOccurs="0"/>
+                <xs:element name="forceChangePassword" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="shortId" type="xs:string" minOccurs="0"/>
+                <xs:element name="address" minOccurs="0" /> <xs:element name="userId" type="xs:string" minOccurs="0"/>
+
+                <xs:element name="timePeriod" minOccurs="0" maxOccurs="unbounded">
                     <xs:complexType>
                         <xs:sequence>
-                            <xs:element name="roleId" type="xs:string"/>
-                            <xs:element name="regionId" type="xs:string" minOccurs="0"/>
+                            <xs:any namespace="http://www.enactor.com/core" processContents="lax"/>
                         </xs:sequence>
                     </xs:complexType>
                 </xs:element>
 
-                <xs:element name="address" minOccurs="1">
-                    <xs:complexType>
-                        <xs:sequence>
-                            <xs:element name="countryCodeId" type="xs:string" minOccurs="0"/>
-                            <xs:element name="typeId" type="xs:string" minOccurs="0"/>
-                            <xs:element name="isTemplate" type="xs:string"/>
-                        </xs:sequence>
-                    </xs:complexType>
-                </xs:element>
-
-                <xs:element name="userId" type="xs:string" minOccurs="1"/>
-
-                <xs:element name="userName" minOccurs="0">
-                    <xs:complexType>
-                        <xs:sequence>
-                            <xs:element name="surname" type="xs:string" minOccurs="0"/>
-                            <xs:element name="forename" type="xs:string" minOccurs="0"/>
-                        </xs:sequence>
-                    </xs:complexType>
-                </xs:element>
-
+                <xs:element name="userName" minOccurs="0" />
                 <xs:element name="templateKey" type="xs:string" minOccurs="0"/>
-                <xs:element name="isTemplate" type="xs:string" minOccurs="1"/>
-                
+                <xs:element name="isTemplate" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="emailAccountName" type="xs:string" minOccurs="0"/>
                 <xs:element name="emailAddress" type="xs:string" minOccurs="0"/>
                 <xs:element name="emailPassword" type="xs:string" minOccurs="0"/>
             </xs:sequence>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.enactor.com/retail"
+           xmlns:retail="http://www.enactor.com/retail"
+           xmlns:core="http://www.enactor.com/core"
+           elementFormDefault="qualified">
+
+    <xs:import namespace="http://www.enactor.com/core" />
+
+    <xs:element name="roleId">
+        <xs:complexType>
+            <xs:sequence>
+<!--                <xs:element name="roleId" type="xs:string" minOccurs="0" />-->
+<!--                <xs:element name="regionId" type="xs:string" minOccurs="0" />-->
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+</xs:schema>
