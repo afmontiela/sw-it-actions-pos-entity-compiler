@@ -6,6 +6,7 @@ import org.poscompiler.service.impl.*;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.io.File;
 
 public class Main {
 
@@ -17,11 +18,16 @@ public class Main {
 
         CsvConverter converter = buildConverter();
 
-        String csvPath = args[0];
+        String path = args[0];
         String xsdPath = args[1];
         String output = buildOutputPath(args[2]);
 
-        converter.process(csvPath, xsdPath, output);
+        File inputFile = new File(path);
+        if (inputFile.isDirectory()) {
+            converter.processFolder(path, xsdPath, output);
+        } else {
+            converter.process(path, xsdPath, output);
+        }
     }
 
     private static CsvConverter buildConverter() {
