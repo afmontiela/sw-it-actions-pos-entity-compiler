@@ -21,7 +21,7 @@ public class LayoutStoreMapper implements StoreMapper {
     @Override
     public StoreXML mapToSingle(LayoutTiendaDTO record) {
         StoreXML storeXML = new StoreXML();
-        storeXML.setDescription(record.getBanner() + " " + record.getRetailerLocationDisplayName());
+        storeXML.setDescription("description");
         storeXML.setLocationType("store");
         storeXML.setStartDate(LocalDateTime.now());
 
