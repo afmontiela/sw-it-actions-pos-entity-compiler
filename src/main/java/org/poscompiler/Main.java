@@ -1,7 +1,10 @@
 package org.poscompiler;
 
 import org.poscompiler.dto.LayoutPOS;
+import org.poscompiler.dto.LayoutTiendaDTO;
 import org.poscompiler.factory.MarshallerFactory;
+import org.poscompiler.factory.ReaderFactory;
+import org.poscompiler.model.StoreBatch;
 import org.poscompiler.model.UserBatch;
 import org.poscompiler.service.*;
 import org.poscompiler.service.impl.*;
@@ -14,44 +17,95 @@ import java.io.File;
 public class Main {
 
     public static void main(String[] args) {
-        if (args.length != 3) {
-            System.err.println("Use: java -jar pos-compiler.jar -Dentity=<value> <csvPath> <xsdPath> <outputDir>");
-            System.exit(1);
+        String entity = resolveEntity(args);
+        args = removeEntityFlags(args);
+
+        switch (entity) {
+            case "user", "users" -> {
+                if (args.length < 3) {
+                    usageAndExit(entity);
+                }
+                processUsers(args[0], args[1], args[2]);
+            }
+            case "store", "stores" -> {
+                if (args.length < 3) {
+                    usageAndExit(entity);
+                }
+                processStores(args[0], args[1], args[2]);
+            }
+            default -> {
+                System.err.println("Invalid entity: " + entity + ". Use: user, store");
+                System.exit(1);
+            }
         }
+    }
 
-        String entity = System.getProperty("entity", "8080");
+    private static String resolveEntity(String[] args) {
+        for (String arg : args) {
+            if (arg.startsWith("-Dentity=")) {
+                return arg.substring("-Dentity=".length()).toLowerCase();
+            }
+        }
+        return System.getProperty("entity", "all").toLowerCase();
+    }
 
+    private static String[] removeEntityFlags(String[] args) {
+        return java.util.Arrays.stream(args)
+                .filter(arg -> !arg.startsWith("-Dentity="))
+                .toArray(String[]::new);
+    }
+
+    private static void usageAndExit(String entity) {
+        String example = switch (entity) {
+            case "user" -> "java -jar pos-compiler.jar -Dentity=user <csvPath> <xsdPath> <outputDir>";
+            case "store" -> "java -jar pos-compiler.jar -Dentity=store <datPath> <xsdPath> <outputDir>";
+            default -> "java -jar pos-compiler.jar -Dentity=user|store <path> <outputDir>";
+        };
+        System.err.println("Use: " + example);
+        System.exit(1);
+    }
+
+    private static void processUsers(String csvPath, String xsdPath, String outputDir) {
         CsvConverter converter = buildConverter();
+        String output = buildOutputPath(outputDir);
 
-        String path = args[0];
-        String xsdPath = args[1];
-        String output = buildOutputPath(args[2]);
-
-        File inputFile = new File(path);
+        File inputFile = new File(csvPath);
         if (inputFile.isDirectory()) {
-            converter.processFolder(path, xsdPath, output);
+            converter.processFolder(csvPath, xsdPath, output);
         } else {
-            converter.process(path, xsdPath, output);
+            converter.process(csvPath, xsdPath, output);
         }
+    }
+
+    private static void processStores(String dataPath, String xsdPath, String outputDir) {
+        TXTtoXMLService converter = buildTxtConverter();
+        String output = buildOutputPath(outputDir);
+        converter.process(dataPath, xsdPath, output);
+    }
+
+    private static TXTtoXMLService buildTxtConverter() {
+        XmlMarshaller<StoreBatch> marshaller = MarshallerFactory.createStoreMarshaller();
+
+        LayoutStoreMapper storeMapper = new LayoutStoreMapper();
+        BatchMapper<LayoutTiendaDTO, StoreBatch> batchMapper = new StoreBatchMapper(storeMapper);
+
+        TxtReader txtReader = ReaderFactory.createLayoutTiendaReader();
+
+        return new TXTtoXMLServiceImpl<>(txtReader, batchMapper, marshaller);
     }
 
     private static CsvConverter buildConverter() {
         XmlMarshaller<UserBatch> marshaller = MarshallerFactory.createUserMarshaller();
 
-        // 1. Dependencias de bajo nivel
         ProfileRoleService profileService = new ProfileRoleServiceDictImpl();
 
-        // 2. Tu Mapper de lógica de negocio (el que ya tenías)
         UserMapper userMapper = new LayoutPosUserMapper(profileService);
 
-        // 3. El BatchMapper que envuelve al anterior
         BatchMapper<LayoutPOS, UserBatch> batchMapper = new UserBatchMapper(userMapper);
 
-        // 4. El lector de CSV
         CsvReader<LayoutPOS> reader = new OpenCsvReader();
 
-        // 5. El servicio genérico orquestando todo
-        return new CSVtoXMLService<>(reader, batchMapper, marshaller);
+        return new CSVtoXMLService(reader, batchMapper, marshaller);
     }
 
     private static String buildOutputPath(String outputDir) {
