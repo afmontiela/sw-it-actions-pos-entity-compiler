@@ -1,22 +1,24 @@
 # POS Entity Compiler
 
-A Java project that converts POS Layout CSV files into XML Enactor format.
+A Java project that converts POS Layout CSV files and store data files into XML Enactor format.
 
 ## Overview
 
-This compiler reads CSV files containing POS (Point of Sale) user layout data and transforms them into validated XML files using an XSD schema. It's designed to process user batch data from various POS roles (Vendedor, Jefe Piso, Gerente, etc.). The schema is based on Enactor format.
-
-Supports both single file and batch folder processing with multi-threaded execution.
+This compiler transforms POS layout data into validated XML files using XSD schemas based on Enactor format.  
+Supports **two entities**: **Users** (from CSV) and **Stores/Locations** (from DAT/TXT pipe-separated files).  
+Entity selection via `-Dentity=user|store`.
 
 ## Features
 
-- **CSV to XML Conversion**: Transforms CSV user data into structured XML
-- **Batch Processing**: Process entire folders of CSV files automatically
-- **XSD Validation**: Validates output XML against a user schema
-- **JAXB Marshalling**: Uses Jakarta XML Bind for XML generation
-- **OpenCSV Integration**: Reliable CSV parsing with multi-threaded processing
-- **SOLID Architecture**: Interface-driven design with dependency injection
+- **CSV → XML (Users)**: Transforms CSV user data into structured Enactor XML
+- **TXT/DAT → XML (Stores)**: Pipe-separated store data to Enactor location XML
+- **Batch Processing**: Process entire folders of CSV files with multi-threaded execution
+- **XSD Validation**: Validates output XML against entity-specific schemas
+- **JAXB Marshalling**: Jakarta XML Bind 4.0 with namespace prefix control
+- **SOLID Architecture**: Interface-driven design with generic `BatchMapper<I, O>` pipeline
 - **Profile Role Mapping**: Maps 10 POS template IDs to Enactor profile roles
+- **Externalized Configuration**: Store namespace declarations in `store-namespaces.properties`
+- **Single Entity Mode**: Process only users or only stores via CLI flag
 
 ## Requirements
 
@@ -33,28 +35,45 @@ Generates a fat JAR with all dependencies at `target/pos-entity-compiler-1.0.0.j
 
 ## Run
 
-### Single CSV File
+Use `-Dentity` to select the entity type. The flag can be set as a JVM system property or passed as a program argument.
+
+### Users (`-Dentity=user`)
+
+Processes a CSV file or a folder of CSV files containing POS user layouts.
 
 ```bash
-java -jar target/pos-entity-compiler-1.0.0.jar <csvPath> <xsdPath> <outputDir>
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=user <csvPath|folderPath> <xsdPath> <outputDir>
 ```
 
-### Batch Folder Processing
+When a directory is passed as `<csvPath>`, all CSV files in that folder are processed into a single XML output using multi-threaded execution.
+
+### Stores (`-Dentity=store`)
+
+Processes a pipe-separated DAT/TXT file with store location data.
 
 ```bash
-java -jar target/pos-entity-compiler-1.0.0.jar <folderPath> <xsdPath> <outputDir>
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=store <datPath> <xsdPath> <outputDir>
 ```
 
-When a directory is passed, all CSV files in that folder are processed into a single XML output using multi-threaded execution.
+### All entities (`-Dentity=all`)
+
+Processes both users and stores in sequence (requires 5 arguments).
+
+```bash
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=all <userCsv> <userXsd> <storeDat> <storeXsd> <outputDir>
+```
 
 ### Examples
 
 ```bash
-# Process single CSV
-java -jar target/pos-entity-compiler-1.0.0.jar "examples/LayoutPOS/00000001 Vendedor/1550515287225.csv" "src/main/resources/schema/user-schema.xsd" "examples/output"
+# Users: Single CSV file
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=user "examples/LayoutPOS/00000001 Vendedor/1550515287225.csv" "src/main/resources/schema/user-schema.xsd" "examples/output"
 
-# Process entire role folder (batch mode)
-java -jar target/pos-entity-compiler-1.0.0.jar "examples/LayoutPOS/00000001 Vendedor" "src/main/resources/schema/user-schema.xsd" "examples/output"
+# Users: Batch folder mode
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=user "examples/batch" "src/main/resources/schema/user-schema.xsd" "examples/output"
+
+# Stores: Location data
+java -jar target/pos-entity-compiler-1.0.0.jar -Dentity=store "examples/tiendas/Centros.dat" "src/main/resources/schema/store-schema.xsd" "examples/output"
 ```
 
 Output files are named with timestamp: `output_YYYYMMDD_HHMMSS.xml`
@@ -65,11 +84,15 @@ Output files are named with timestamp: `output_YYYYMMDD_HHMMSS.xml`
 
 | Interface | Responsibility |
 |-----------|----------------|
-| `CsvReader` | Reads CSV files and scans folders for CSV files |
+| `CsvReader<I>` | Reads CSV files and scans folders for CSV files |
+| `TxtReader<T>` | Reads pipe-separated TXT/DAT files |
 | `UserMapper` | Maps `LayoutPOS` records to `UserXML` models |
+| `StoreMapper` | Maps `LayoutTiendaDTO` records to `StoreXML` models |
 | `UserIdGenerator` | Generates unique user IDs |
-| `XmlMarshaller` | Marshals `UserBatch` to validated XML |
-| `CsvConverter` | Orchestrates the full conversion pipeline (single and batch) |
+| `XmlMarshaller<T>` | Marshals batch objects to validated XML |
+| `CsvConverter` | Orchestrates user conversion pipeline (single and batch) |
+| `TXTtoXMLService` | Orchestrates store conversion pipeline |
+| `BatchMapper<I, O>` | Generic mapper: `List<I> → O` batch object |
 | `ProfileRoleService` | Maps POS template IDs to Enactor profile roles |
 | `ScanFolder` | Scans directories for CSV files |
 
@@ -78,39 +101,50 @@ Output files are named with timestamp: `output_YYYYMMDD_HHMMSS.xml`
 | Class | Interface |
 |-------|-----------|
 | `OpenCsvReader` | `CsvReader` |
+| `TxtReaderBufferedImpl` | `TxtReader` |
 | `LayoutPosUserMapper` | `UserMapper` |
+| `LayoutStoreMapper` | `StoreMapper` |
 | `RandomUserIdGenerator` | `UserIdGenerator` |
 | `JaxbXmlMarshaller` | `XmlMarshaller` |
 | `CSVtoXMLService` | `CsvConverter` |
+| `TXTtoXMLServiceImpl` | `TXTtoXMLService` |
+| `UserBatchMapper` | `BatchMapper<LayoutPOS, UserBatch>` |
+| `StoreBatchMapper` | `BatchMapper<LayoutTiendaDTO, StoreBatch>` |
 | `ProfileRoleServiceDictImpl` | `ProfileRoleService` |
 | `ScanFolderImpl` | `ScanFolder` |
+| `NamespacePrefixMapperImpl` | JAXB namespace prefix mapping |
+| `StoreNamespaceDecorator` | Post-processing for store XML namespaces |
 
 ### Data Flow
 
 ```
-Single File:
-CSV File → CsvReader → List<LayoutPOS>
-                       ↓
-               UserMapper (per record)
-               ├── UserIdGenerator → unique ID
-               ├── ProfileRoleService → template key
-               └── DTO fields → UserXML properties
-                       ↓
-                List<UserXML> → UserBatch
-                       ↓
-                XmlMarshaller → XSD Validation → XML Output
+Users (CSV → XML):
+CSV File → OpenCsvReader → List<LayoutPOS>
+                         ↓
+                 LayoutPosUserMapper (per record)
+                 ├── RandomUserIdGenerator → unique ID
+                 ├── ProfileRoleServiceDictImpl → template key
+                 └── DTO fields → UserXML properties
+                         ↓
+                  UserBatchMapper → UserBatch
+                         ↓
+                  JaxbXmlMarshaller → XSD Validation → XML Output
 
-Batch Folder:
-Folder Path → ScanFolder → List<CSV paths>
-                       ↓
-               Thread Pool (per CSV)
-               ├── CsvReader → List<LayoutPOS>
-               └── UserMapper → List<UserXML>
-                       ↓
-                Combined List<UserXML> → UserBatch
-                       ↓
-                XmlMarshaller → XSD Validation → XML Output
+Stores (DAT → XML):
+DAT File → TxtReaderBufferedImpl → List<LayoutTiendaDTO>
+                         ↓
+                  LayoutStoreMapper → List<StoreXML>
+                         ↓
+                  StoreBatchMapper → StoreBatch
+                         ↓
+                  JaxbXmlMarshaller → XSD Validation → XML Output
+                         ↓
+                  StoreNamespaceDecorator → Clean Batch + Inject Namespaces
 ```
+
+### Namespace Prefix Control
+
+JAXB's `NamespacePrefixMapper` (`org.glassfish.jaxb.runtime.marshaller`) ensures the `retail:` prefix is used for the `http://www.enactor.com/retail` namespace at marshalling time, eliminating the need for post-process regex prefix replacement.
 
 ## Project Structure
 
@@ -119,58 +153,78 @@ pos-entity-compiler/
 ├── pom.xml
 ├── src/main/
 │   ├── java/org/poscompiler/
-│   │   ├── Main.java                      # Entry point / composition root
+│   │   ├── Main.java                          # Entry point / entity selection
 │   │   ├── constants/
-│   │   │   └── Constants.java             # Shared constants & defaults
+│   │   │   └── Constants.java                 # Shared constants & defaults
 │   │   ├── dto/
-│   │   │   └── LayoutPOS.java             # CSV row DTO (15 fields)
-│   │   ├── model/                         # JAXB XML-bound models
-│   │   │   ├── UserBatch.java             # Root element (<retail:Batch>)
-│   │   │   ├── UserXML.java               # User entity
-│   │   │   ├── UserNameXml.java           # Nested name structure
-│   │   │   ├── AddressXML.java            # Nested address structure
-│   │   │   ├── TimePeriodXML.java         # Weekly schedule periods
-│   │   │   ├── UserRoleXML.java           # Role/region mapping (reserved)
-│   │   │   ├── ProfileRole.java           # Template ID → profile mapping
-│   │   │   ├── LocalDateTimeAdapter.java  # JAXB date adapter
-│   │   │   └── package-info.java          # XML namespace configuration
-│   │   └── service/
-│   │       ├── CsvConverter.java          # Conversion orchestrator interface
-│   │       ├── CsvReader.java             # CSV reading interface
-│   │       ├── UserMapper.java            # DTO → model mapping interface
-│   │       ├── UserIdGenerator.java       # ID generation interface
-│   │       ├── XmlMarshaller.java         # XML marshalling interface
-│   │       ├── ProfileRoleService.java    # Profile lookup interface
-│   │       ├── ScanFolder.java            # Directory scanning interface
-│   │       └── impl/
-│   │           ├── CSVtoXMLService.java           # Orchestration
-│   │           ├── OpenCsvReader.java             # CSV parsing (multi-threaded)
-│   │           ├── LayoutPosUserMapper.java       # DTO → XML mapping
-│   │           ├── RandomUserIdGenerator.java     # ID generation
-│   │           ├── JaxbXmlMarshaller.java         # JAXB + XSD validation
-│   │           ├── ProfileRoleServiceDictImpl.java# Dictionary-based lookup
-│   │           └── ScanFolderImpl.java            # Directory scanning
+│   │   │   ├── LayoutPOS.java                 # CSV row DTO (15 fields)
+│   │   │   └── LayoutTiendaDTO.java           # Store DAT row DTO (9 fields)
+│   │   ├── model/                             # JAXB XML-bound models
+│   │   │   ├── UserBatch.java                 # Root element <Batch> (users)
+│   │   │   ├── UserXML.java                   # User entity
+│   │   │   ├── UserNameXml.java               # Nested name structure
+│   │   │   ├── AddressXML.java                # Nested address structure
+│   │   │   ├── TimePeriodXML.java             # Weekly schedule periods
+│   │   │   ├── UserRoleXML.java               # Role/region mapping (reserved)
+│   │   │   ├── ProfileRole.java               # Template ID → profile mapping
+│   │   │   ├── StoreBatch.java                # Root element <Batch> (stores)
+│   │   │   ├── StoreXML.java                  # Store entity with LocationAddress & Safe
+│   │   │   ├── LocalDateTimeAdapter.java      # JAXB date adapter
+│   │   │   └── package-info.java              # XML namespace configuration
+│   │   ├── service/
+│   │   │   ├── CsvConverter.java              # User conversion orchestrator interface
+│   │   │   ├── CsvReader.java                 # CSV reading interface
+│   │   │   ├── TxtReader.java                 # TXT reading interface
+│   │   │   ├── TXTtoXMLService.java           # Store conversion orchestrator interface
+│   │   │   ├── UserMapper.java                # DTO → model mapping interface
+│   │   │   ├── BatchMapper.java               # Generic List<I> → O mapper
+│   │   │   ├── UserIdGenerator.java           # ID generation interface
+│   │   │   ├── XmlMarshaller.java             # XML marshalling interface
+│   │   │   ├── ProfileRoleService.java        # Profile lookup interface
+│   │   │   ├── ScanFolder.java                # Directory scanning interface
+│   │   │   └── impl/
+│   │   │       ├── CSVtoXMLService.java               # User orchestration
+│   │   │       ├── TXTtoXMLServiceImpl.java           # Store orchestration
+│   │   │       ├── OpenCsvReader.java                 # CSV parser (multi-threaded)
+│   │   │       ├── TxtReaderBufferedImpl.java         # TXT/DAT buffered reader
+│   │   │       ├── LayoutPosUserMapper.java           # User DTO → XML
+│   │   │       ├── LayoutStoreMapper.java             # Store DTO → XML
+│   │   │       ├── UserBatchMapper.java               # User batch assembly
+│   │   │       ├── StoreBatchMapper.java              # Store batch assembly
+│   │   │       ├── RandomUserIdGenerator.java         # ID generation
+│   │   │       ├── JaxbXmlMarshaller.java             # JAXB + XSD validation
+│   │   │       ├── NamespacePrefixMapperImpl.java     # JAXB prefix control
+│   │   │       ├── StoreNamespaceDecorator.java       # Store XML namespace injection
+│   │   │       ├── ProfileRoleServiceDictImpl.java    # Dictionary-based lookup
+│   │   │       └── ScanFolderImpl.java                # Directory scanning
+│   │   └── factory/
+│   │       ├── MarshallerFactory.java         # Creates JAXB marshallers
+│   │       └── ReaderFactory.java             # Creates TXT readers
 │   └── resources/
+│       ├── config/
+│       │   └── store-namespaces.properties    # Store namespace declarations
 │       ├── data/
-│       │   └── sample-user.xml            # Sample XML output
+│       │   └── sample-user.xml                # Sample XML output
 │       └── schema/
-│           ├── user-schema.xsd            # Main XML schema
-│           └── profile-role-schema.xsd    # Profile role schema
+│           ├── user-schema.xsd                # User XML schema
+│           ├── store-schema.xsd               # Store XML schema
+│           └── profile-role-schema.xsd        # Profile role schema
 └── examples/
-    ├── LayoutPOS/                         # Input CSV files by role (10 roles)
-    ├── batch/                             # Batch CSV test files
-    ├── created/                           # Manual test outputs
-    ├── output/                            # Generated XML files
-    ├── InboundExamples-xml/               # Sample Enactor XML files
-    ├── new-schema.xsd                     # Alternative schema (retail-focused)
-    └── user-schema-typed.xsd              # Extended user schema
+    ├── LayoutPOS/                             # Input CSV files by role (10 roles)
+    ├── batch/                                 # Batch CSV test files
+    ├── tiendas/                               # Store location DAT files
+    ├── created/                               # Manual test outputs
+    ├── output/                                # Generated XML files
+    ├── InboundExamples-xml/                   # Sample Enactor XML files
+    ├── new-schema.xsd                         # Alternative schema (retail-focused)
+    └── user-schema-typed.xsd                  # Extended user schema
 ```
 
 ## Dependencies
 
 - **Java 21** - Source/Target
 - **Jakarta XML Bind API** (4.0.0) - XML binding annotations
-- **JAXB Implementation** (4.0.0) - XML processing runtime
+- **JAXB Implementation** (4.0.0) - XML processing + NamespacePrefixMapper
 - **OpenCSV** (5.7.1) - CSV parsing
 - **Lombok** (1.18.34) - Code generation
 - **Maven Shade Plugin** (3.5.0) - Fat JAR packaging
@@ -209,9 +263,9 @@ Una vez verificado el usuario, debemos propagar los datos a las terminales:
 3.  Ponemos en `Changes Since Date/Time` una fecha de un día anterior.
 4.  Damos clic en submit
 5.  Ahora en la pantalla Targets seleccionamos en Send To: `Send To > Regions`.
-4.  Seleccionamos las regiones: **Mexico** y **United Kingdom**.
-5.  Damos clic en submit
-5.  **Nota:** Esperamos hasta que el estado muestre **2 / 6** para confirmar que el proceso terminó.
+6.  Seleccionamos las regiones: **Mexico** y **United Kingdom**.
+7.  Damos clic en submit
+8.  **Nota:** Esperamos hasta que el estado muestre **2 / 6** para confirmar que el proceso terminó.
 
 ### 4. Prueba Final en Terminal (WebPos)
 Para validar que el acceso funciona en el destino final:
@@ -219,7 +273,6 @@ Para validar que el acceso funciona en el destino final:
 * **ID de Terminal:** `0261-MPOS-AXL`
 * **Acción:** En la pantalla de inicio, ingrese el **usuario y contraseña** que creamos en el XML.
 
-Puede pasar que al hacer pruebas en la terminal POS no funcione, para solucionarlo basta con borrar las cookies del 
-navegador y volver a intentarlo.
+Puede pasar que al hacer pruebas en la terminal POS no funcione, para solucionarlo basta con borrar las cookies del navegador y volver a intentarlo.
 
 > **Resultado esperado:** Si logramos iniciar sesión, el proceso se considera exitoso.

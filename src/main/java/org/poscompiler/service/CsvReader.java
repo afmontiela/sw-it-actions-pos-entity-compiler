@@ -1,10 +1,8 @@
 package org.poscompiler.service;
 
-import org.poscompiler.dto.LayoutPOS;
-
 import java.util.List;
 
-public interface CsvReader {
-    List<LayoutPOS> read(String csvPath);
-    List<LayoutPOS> scanFolder(String folderPath);
+public interface CsvReader<I> {
+    List<I> read(String csvPath);
+    List<I> scanFolder(String folderPath);
 }
