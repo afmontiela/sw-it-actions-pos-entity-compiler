@@ -1,13 +1,21 @@
 package org.poscompiler;
 
-import org.poscompiler.dto.LayoutPOS;
-import org.poscompiler.dto.LayoutTiendaDTO;
-import org.poscompiler.factory.MarshallerFactory;
-import org.poscompiler.factory.ReaderFactory;
-import org.poscompiler.model.StoreBatch;
-import org.poscompiler.model.UserBatch;
-import org.poscompiler.service.*;
-import org.poscompiler.service.impl.*;
+import org.poscompiler.core.service.*;
+import org.poscompiler.core.service.impl.CSVtoXMLService;
+import org.poscompiler.core.service.impl.OpenCsvReader;
+import org.poscompiler.store.service.impl.LayoutStoreMapper;
+import org.poscompiler.store.service.impl.StoreBatchMapper;
+import org.poscompiler.user.dto.LayoutUserDTO;
+import org.poscompiler.store.dto.LayoutTiendaDTO;
+import org.poscompiler.core.factory.MarshallerFactory;
+import org.poscompiler.core.factory.ReaderFactory;
+import org.poscompiler.store.binding.StoreBatch;
+import org.poscompiler.user.binding.UserBatch;
+import org.poscompiler.user.service.ProfileRoleService;
+import org.poscompiler.user.service.UserMapper;
+import org.poscompiler.user.service.impl.LayoutPosUserMapper;
+import org.poscompiler.user.service.impl.ProfileRoleServiceDictImpl;
+import org.poscompiler.user.service.impl.UserBatchMapper;
 
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
@@ -91,7 +99,7 @@ public class Main {
 
         TxtReader txtReader = ReaderFactory.createLayoutTiendaReader();
 
-        return new TXTtoXMLServiceImpl<>(txtReader, batchMapper, marshaller);
+        return new OpenCsvReader.TXTtoXMLServiceImpl<>(txtReader, batchMapper, marshaller);
     }
 
     private static CsvConverter buildConverter() {
@@ -101,9 +109,9 @@ public class Main {
 
         UserMapper userMapper = new LayoutPosUserMapper(profileService);
 
-        BatchMapper<LayoutPOS, UserBatch> batchMapper = new UserBatchMapper(userMapper);
+        BatchMapper<LayoutUserDTO, UserBatch> batchMapper = new UserBatchMapper(userMapper);
 
-        CsvReader<LayoutPOS> reader = new OpenCsvReader();
+        CsvReader<LayoutUserDTO> reader = new OpenCsvReader();
 
         return new CSVtoXMLService(reader, batchMapper, marshaller);
     }
