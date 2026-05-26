@@ -1,0 +1,63 @@
+package org.poscompiler.store.service.impl;
+
+import org.poscompiler.core.service.TXTtoXMLService;
+import org.poscompiler.core.util.PathUtils;
+import org.poscompiler.httpclient.service.HttpClientRestApi;
+import org.poscompiler.store.service.StoreService;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Map;
+
+public class StoreServiceImpl implements StoreService {
+
+    private TXTtoXMLService txTtoXMLService;
+    private HttpClientRestApi clientRestApi;
+
+    public StoreServiceImpl(TXTtoXMLService txTtoXMLService, HttpClientRestApi clientRestApi) {
+        this.txTtoXMLService = txTtoXMLService;
+        this.clientRestApi = clientRestApi;
+    }
+
+    @Override
+    public String buildStoresFromTxtToXML(String csvPath, String xsdPath, String outputDir, boolean shouldPost) {
+        String xmlOutputPath = PathUtils.buildTimestampedPath(outputDir, "stores", ".xml");
+        File inputFile = new File(csvPath);
+
+        txTtoXMLService.process(csvPath, xsdPath, xmlOutputPath);
+
+        if (shouldPost) {
+            Path localPath = Paths.get(xmlOutputPath);
+            String fileName = localPath.getFileName().toString();
+            String apiPath = "/configuration/import/" + fileName + "?async=false";
+            Map<String, String> headers = Map.of(
+                    "Content-Type", "application/xml",
+                    "Authorization", "Basic Q0JBVVRJU1RBQzAyOkx2N2UqV2Ez"
+            );
+
+            try {
+                byte[] fileContent = Files.readAllBytes(localPath);
+
+                System.out.println("Enviando " + fileName + " de forma binaria a " + apiPath + "...");
+
+                HttpClientRestApi.HttpResponse<String> response = clientRestApi.post(
+                        apiPath,
+                        fileContent,
+                        String.class,
+                        headers
+                );
+
+                System.out.println("Código de Respuesta HTTP: " + response.getStatusCode());
+                System.out.println("Cuerpo de la Respuesta:\n" + response.getBody());
+
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        return xmlOutputPath;
+    }
+}
