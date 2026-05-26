@@ -1,8 +1,14 @@
 package org.poscompiler.core.factory;
 
 import org.poscompiler.core.service.*;
-import org.poscompiler.core.service.impl.CSVtoXMLService;
 import org.poscompiler.core.service.impl.OpenCsvReader;
+import org.poscompiler.core.service.impl.CSVtoXMLService;
+import org.poscompiler.core.service.impl.TXTtoXMLServiceImpl;
+import org.poscompiler.store.binding.StoreBatch;
+import org.poscompiler.store.dto.LayoutTiendaDTO;
+import org.poscompiler.store.service.StoreMapper;
+import org.poscompiler.store.service.impl.LayoutStoreMapper;
+import org.poscompiler.store.service.impl.StoreBatchMapper;
 import org.poscompiler.user.binding.UserBatch;
 import org.poscompiler.user.dto.LayoutUserDTO;
 import org.poscompiler.user.service.ProfileRoleService;
@@ -20,6 +26,14 @@ public abstract class ConverterFactory {
         BatchMapper<LayoutUserDTO, UserBatch> batchMapper = new UserBatchMapper(userMapper);
         CsvReader<LayoutUserDTO> reader = new OpenCsvReader();
         return new CSVtoXMLService(reader, batchMapper, marshaller);
+    }
+
+    public static TXTtoXMLService createStoreConverter() {
+        XmlMarshaller<StoreBatch> marshaller = MarshallerFactory.createStoreMarshaller();
+        StoreMapper storeMapper = new LayoutStoreMapper();
+        BatchMapper<LayoutTiendaDTO, StoreBatch> batchMapper = new StoreBatchMapper(storeMapper);
+        TxtReader<LayoutTiendaDTO> reader = ReaderFactory.createLayoutTiendaReader();
+        return new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
     }
 
 }
