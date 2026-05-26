@@ -4,6 +4,8 @@ import org.poscompiler.core.dto.CliParametersDTO;
 import org.poscompiler.core.factory.ConverterFactory;
 import org.poscompiler.core.util.CliUtils;
 import org.poscompiler.httpclient.service.impl.JavaNativeHttpClient;
+import org.poscompiler.store.service.StoreService;
+import org.poscompiler.store.service.impl.StoreServiceImpl;
 import org.poscompiler.user.service.UserService;
 import org.poscompiler.user.service.impl.UserServiceImpl;
 
@@ -12,10 +14,15 @@ import java.util.List;
 public class ConsoleController {
 
     private final UserService userService;
+    private final StoreService storeService;
 
     public ConsoleController() {
         this.userService = new UserServiceImpl(
                 ConverterFactory.createUserConverter(),
+                new JavaNativeHttpClient("http://localhost:39833/WebRestApi/rest")
+        );
+        this.storeService = new StoreServiceImpl(
+                ConverterFactory.createStoreConverter(),
                 new JavaNativeHttpClient("http://localhost:39833/WebRestApi/rest")
         );
     }
@@ -29,6 +36,12 @@ public class ConsoleController {
         switch (entity) {
             case "user":
                 generatedPath = userService.buildUsersFromCSVtoXML(
+                        pathList.get(0), pathList.get(1), pathList.get(2),
+                        cliParametersDTO.isPost()
+                );
+                break;
+            case "store":
+                generatedPath = storeService.buildStoresFromTxtToXML(
                         pathList.get(0), pathList.get(1), pathList.get(2),
                         cliParametersDTO.isPost()
                 );
