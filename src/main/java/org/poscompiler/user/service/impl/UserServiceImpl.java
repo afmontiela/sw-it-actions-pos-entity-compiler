@@ -1,0 +1,67 @@
+package org.poscompiler.user.service.impl;
+
+import org.poscompiler.core.service.CsvConverter;
+import org.poscompiler.core.util.PathUtils;
+import org.poscompiler.httpclient.service.HttpClientRestApi;
+import org.poscompiler.user.service.UserService;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Map;
+
+public class UserServiceImpl implements UserService {
+
+    private CsvConverter csvConverter;
+    private HttpClientRestApi clientRestApi;
+
+    public UserServiceImpl(CsvConverter csvConverter, HttpClientRestApi httpClientRestApi) {
+        this.csvConverter = csvConverter;
+        this.clientRestApi = httpClientRestApi;
+    }
+
+    @Override
+    public String buildUsersFromCSVtoXML(String csvPath, String xsdPath, String outputDir, boolean shouldPost) {
+        String xmlOutputPath = PathUtils.buildTimestampedPath(outputDir, "users", ".xml");
+        File inputFile = new File(csvPath);
+        if (inputFile.isDirectory()) {
+            csvConverter.processFolder(csvPath, xsdPath, xmlOutputPath);
+        } else {
+            csvConverter.process(csvPath, xsdPath, xmlOutputPath);
+        }
+
+        if (shouldPost) {
+            Path localPath = Paths.get(xmlOutputPath);
+            String fileName = localPath.getFileName().toString();
+            String apiPath = "/configuration/import/" + fileName + "?async=false";
+            Map<String, String> headers = Map.of(
+                    "Content-Type", "application/xml",
+                    "Authorization", "Basic Q0JBVVRJU1RBQzAyOkx2N2UqV2Ez"
+            );
+
+            try {
+                byte[] fileContent = Files.readAllBytes(localPath);
+
+                System.out.println("Enviando " + fileName + " de forma binaria a " + apiPath + "...");
+
+                HttpClientRestApi.HttpResponse<String> response = clientRestApi.post(
+                        apiPath,
+                        fileContent,
+                        String.class,
+                        headers
+                );
+
+                System.out.println("Código de Respuesta HTTP: " + response.getStatusCode());
+                System.out.println("Cuerpo de la Respuesta:\n" + response.getBody());
+
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        return xmlOutputPath;
+    }
+
+}
