@@ -4,6 +4,7 @@ import io.github.cdimascio.dotenv.Dotenv;
 import org.poscompiler.core.Constants;
 import org.poscompiler.core.service.CsvConverter;
 import org.poscompiler.core.util.PathUtils;
+import org.poscompiler.httpclient.dto.HttpResponseDTO;
 import org.poscompiler.httpclient.service.HttpClientRestApi;
 import org.poscompiler.user.service.UserService;
 
@@ -50,7 +51,7 @@ public class UserServiceImpl implements UserService {
 
                 System.out.println("Enviando " + fileName + " de forma binaria a " + apiPath + "...");
 
-                HttpClientRestApi.HttpResponse<String> response = clientRestApi.post(
+                HttpResponseDTO<String> response = clientRestApi.post(
                         apiPath,
                         fileContent,
                         String.class,

@@ -1,10 +1,12 @@
 package org.poscompiler.httpclient.service.impl;
 
+import org.poscompiler.httpclient.dto.HttpResponseDTO;
 import org.poscompiler.httpclient.service.HttpClientRestApi;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +28,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
     }
 
     @Override
-    public HttpResponse<String> postFile(String path, String fileName, byte[] fileContent, Map<String, String> headers) {
+    public HttpResponseDTO<String> postFile(String path, String fileName, byte[] fileContent, Map<String, String> headers) {
         try {
             String boundary = "JavaNativeClient-" + UUID.randomUUID().toString();
 
@@ -41,12 +43,12 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
                 headers.forEach(requestBuilder::header);
             }
 
-            java.net.http.HttpResponse<String> response = client.send(
+            HttpResponse<String> response = client.send(
                     requestBuilder.build(),
-                    java.net.http.HttpResponse.BodyHandlers.ofString()
+                    HttpResponse.BodyHandlers.ofString()
             );
 
-            return new HttpResponse<>(
+            return new HttpResponseDTO<>(
                     response.statusCode(),
                     response.body(),
                     Map.of()
@@ -57,7 +59,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
         }
     }
 
-    public HttpResponse<String> postFile(String path, String localFilePath, Map<String, String> headers) {
+    public HttpResponseDTO<String> postFile(String path, String localFilePath, Map<String, String> headers) {
         try {
             Path file = Paths.get(localFilePath);
 
@@ -93,7 +95,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
     }
 
     @Override
-    public <T> HttpResponse<T> get(String path, Class<T> responseType, Map<String, String> headers) {
+    public <T> HttpResponseDTO<T> get(String path, Class<T> responseType, Map<String, String> headers) {
         try {
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(baseUri + path))
@@ -110,7 +112,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
 
             T body = (T) response.body();
 
-            return new HttpResponse<>(response.statusCode(), body, Map.of());
+            return new HttpResponseDTO<>(response.statusCode(), body, Map.of());
         } catch (Exception e) {
             throw new RuntimeException("Error crítico en la petición GET", e);
         }
@@ -118,7 +120,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
 
     @Override
     @SuppressWarnings("unchecked")
-    public <T> HttpResponse<T> post(String path, Object body, Class<T> responseType, Map<String, String> headers) {
+    public <T> HttpResponseDTO<T> post(String path, Object body, Class<T> responseType, Map<String, String> headers) {
         try {
             HttpRequest.BodyPublisher publisher;
             if (body instanceof byte[]) {
@@ -142,7 +144,7 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
                     java.net.http.HttpResponse.BodyHandlers.ofString()
             );
 
-            return new HttpResponse<>(response.statusCode(), (T) response.body(), Map.of());
+            return new HttpResponseDTO<>(response.statusCode(), (T) response.body(), Map.of());
 
         } catch (Exception e) {
             throw new RuntimeException("Error crítico en la petición POST binaria", e);
