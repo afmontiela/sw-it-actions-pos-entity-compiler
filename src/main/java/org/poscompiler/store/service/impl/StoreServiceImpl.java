@@ -1,5 +1,6 @@
 package org.poscompiler.store.service.impl;
 
+import io.github.cdimascio.dotenv.Dotenv;
 import org.poscompiler.core.service.TXTtoXMLService;
 import org.poscompiler.core.util.PathUtils;
 import org.poscompiler.httpclient.service.HttpClientRestApi;
@@ -26,6 +27,7 @@ public class StoreServiceImpl implements StoreService {
     public String buildStoresFromTxtToXML(String csvPath, String xsdPath, String outputDir, boolean shouldPost) {
         String xmlOutputPath = PathUtils.buildTimestampedPath(outputDir, "stores", ".xml");
         File inputFile = new File(csvPath);
+        Dotenv dotenv = Dotenv.load();
 
         txTtoXMLService.process(csvPath, xsdPath, xmlOutputPath);
 
@@ -35,7 +37,7 @@ public class StoreServiceImpl implements StoreService {
             String apiPath = "/configuration/import/" + fileName + "?async=false";
             Map<String, String> headers = Map.of(
                     "Content-Type", "application/xml",
-                    "Authorization", "Basic Q0JBVVRJU1RBQzAyOkx2N2UqV2Ez"
+                    "Authorization", dotenv.get("API_AUTH")
             );
 
             try {

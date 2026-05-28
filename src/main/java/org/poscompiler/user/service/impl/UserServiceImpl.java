@@ -1,5 +1,7 @@
 package org.poscompiler.user.service.impl;
 
+import io.github.cdimascio.dotenv.Dotenv;
+import org.poscompiler.core.Constants;
 import org.poscompiler.core.service.CsvConverter;
 import org.poscompiler.core.util.PathUtils;
 import org.poscompiler.httpclient.service.HttpClientRestApi;
@@ -26,6 +28,8 @@ public class UserServiceImpl implements UserService {
     public String buildUsersFromCSVtoXML(String csvPath, String xsdPath, String outputDir, boolean shouldPost) {
         String xmlOutputPath = PathUtils.buildTimestampedPath(outputDir, "users", ".xml");
         File inputFile = new File(csvPath);
+        Dotenv dotenv = Dotenv.load();
+
         if (inputFile.isDirectory()) {
             csvConverter.processFolder(csvPath, xsdPath, xmlOutputPath);
         } else {
@@ -35,10 +39,10 @@ public class UserServiceImpl implements UserService {
         if (shouldPost) {
             Path localPath = Paths.get(xmlOutputPath);
             String fileName = localPath.getFileName().toString();
-            String apiPath = "/configuration/import/" + fileName + "?async=false";
+            String apiPath = Constants.API_ENACTOR_URL_IMPORT + fileName + Constants.API_ENACTOR_URL_ASYNC_FALSE;
             Map<String, String> headers = Map.of(
                     "Content-Type", "application/xml",
-                    "Authorization", "Basic Q0JBVVRJU1RBQzAyOkx2N2UqV2Ez"
+                    "Authorization", dotenv.get("API_AUTH")
             );
 
             try {
