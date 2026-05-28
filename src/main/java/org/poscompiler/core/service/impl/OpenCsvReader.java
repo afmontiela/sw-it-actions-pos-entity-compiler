@@ -4,6 +4,7 @@ import com.opencsv.CSVReader;
 import com.opencsv.exceptions.CsvValidationException;
 import org.poscompiler.core.service.*;
 import org.poscompiler.user.dto.LayoutUserDTO;
+import org.poscompiler.user.mapper.LayoutUserDTOMapper;
 
 import java.io.FileReader;
 import java.io.IOException;
@@ -25,7 +26,7 @@ public class OpenCsvReader implements CsvReader {
             reader.readNext();
             String[] line;
             while ((line = reader.readNext()) != null) {
-                records.add(new LayoutUserDTO(line));
+                records.add(LayoutUserDTOMapper.fromStringArray(line));
             }
         } catch (IOException | CsvValidationException e) {
             throw new RuntimeException("Error reading CSV: " + e.getMessage(), e);
