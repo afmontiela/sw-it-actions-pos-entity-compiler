@@ -1,5 +1,6 @@
 package org.poscompiler.core.controller;
 
+import org.poscompiler.core.Constants;
 import org.poscompiler.core.dto.CliParametersDTO;
 import org.poscompiler.core.factory.ConverterFactory;
 import org.poscompiler.core.util.CliUtils;
@@ -19,11 +20,11 @@ public class ConsoleController {
     public ConsoleController() {
         this.userService = new UserServiceImpl(
                 ConverterFactory.createUserConverter(),
-                new JavaNativeHttpClient("http://localhost:39833/WebRestApi/rest")
+                new JavaNativeHttpClient(Constants.API_ENACTOR_URL)
         );
         this.storeService = new StoreServiceImpl(
                 ConverterFactory.createStoreConverter(),
-                new JavaNativeHttpClient("http://localhost:39833/WebRestApi/rest")
+                new JavaNativeHttpClient(Constants.API_ENACTOR_URL)
         );
     }
 
