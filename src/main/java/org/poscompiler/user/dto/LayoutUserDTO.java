@@ -24,21 +24,4 @@ public class LayoutUserDTO {
     private String applicationTemplateId;
     private String offlineTemplateId;
 
-    public LayoutUserDTO(String[] values) {
-        company = values[0];
-        store = values[1];
-        operationString = values[2];
-        modifyOS = values[3];
-        modifyApplication = values[4];
-        modifyOffline = values[5];
-        userId = values[6];
-        userName = values[7];
-        osPassword = values[8];
-        applicationPassword = values[9];
-        offlinePassword = values[10];
-        osPasswordExpired = values[11];
-        osTemplateId = values[12];
-        applicationTemplateId = values[13];
-        offlineTemplateId = values[14];
-    }
 }
