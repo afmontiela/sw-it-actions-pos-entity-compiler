@@ -11,7 +11,7 @@ import java.util.List;
  * Generic orchestrator for TXT/DAT → XML conversion.
  * <p>
  * Analogous to {@link CSVtoXMLService} but uses {@link TxtReader}
- * as the data source instead of {@link CsvReader}.
+ * as the data source instead of CsvReader.
  * </p>
  *
  * @param <I> the input DTO type (TXT file line)
