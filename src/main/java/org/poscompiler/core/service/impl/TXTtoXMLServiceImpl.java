@@ -7,6 +7,16 @@ import org.poscompiler.core.service.XmlMarshaller;
 
 import java.util.List;
 
+/**
+ * Generic orchestrator for TXT/DAT → XML conversion.
+ * <p>
+ * Analogous to {@link CSVtoXMLService} but uses {@link TxtReader}
+ * as the data source instead of {@link CsvReader}.
+ * </p>
+ *
+ * @param <I> the input DTO type (TXT file line)
+ * @param <O> the output batch type
+ */
 public class TXTtoXMLServiceImpl<I, O> implements TXTtoXMLService {
 
     private final TxtReader<I> txtReader;

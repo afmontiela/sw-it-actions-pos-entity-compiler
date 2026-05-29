@@ -4,7 +4,22 @@ import org.poscompiler.store.dto.LayoutTiendaDTO;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.impl.TxtReaderBufferedImpl;
 
+/**
+ * Factory for text file readers.
+ * <p>
+ * Creates pre-configured {@link TxtReader} instances for different
+ * input file formats.
+ * </p>
+ */
 public class ReaderFactory {
+    /**
+     * Creates a pre-configured {@link TxtReader} for store DAT files.
+     * <p>
+     * Uses pipe ({@code |}) as delimiter, skips header, expects 20 fields.
+     * </p>
+     *
+     * @return a configured {@link TxtReader} for {@link LayoutTiendaDTO}
+     */
     public static TxtReader<LayoutTiendaDTO> createLayoutTiendaReader() {
         return new TxtReaderBufferedImpl<>(
                 fields -> {

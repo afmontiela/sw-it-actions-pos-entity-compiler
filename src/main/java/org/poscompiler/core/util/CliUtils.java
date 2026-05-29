@@ -3,7 +3,23 @@ package org.poscompiler.core.util;
 import org.poscompiler.core.Constants;
 import org.poscompiler.core.dto.CliParametersDTO;
 
+/**
+ * Utility for parsing command-line arguments.
+ * <p>
+ * Recognizes {@code -Dkey=value} flags and registers them as system
+ * properties, while also collecting positional arguments.
+ * </p>
+ */
 public abstract class CliUtils {
+    /**
+     * Parses command-line arguments into a {@link CliParametersDTO}.
+     * <p>
+     * Recognizes {@code -Dkey=value} flags and positional arguments.
+     * </p>
+     *
+     * @param args raw command-line arguments
+     * @return parsed parameters DTO
+     */
     public static CliParametersDTO parseArguments(String[] args) {
         CliParametersDTO params = new CliParametersDTO();
         for (String arg : args) {

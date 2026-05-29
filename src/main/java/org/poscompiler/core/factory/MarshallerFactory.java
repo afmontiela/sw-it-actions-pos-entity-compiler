@@ -5,11 +5,24 @@ import org.poscompiler.user.binding.UserBatch;
 import org.poscompiler.core.service.XmlMarshaller;
 import org.poscompiler.core.service.impl.JaxbXmlMarshaller;
 
+/**
+ * Factory for JAXB marshallers.
+ * <p>
+ * Centralizes the creation of {@link JaxbXmlMarshaller} for each
+ * batch type (users and stores).
+ * </p>
+ */
 public class MarshallerFactory {
+    /**
+     * @return a {@link JaxbXmlMarshaller} for {@link UserBatch}
+     */
     public static XmlMarshaller<UserBatch> createUserMarshaller() {
         return new JaxbXmlMarshaller<>(UserBatch.class);
     }
 
+    /**
+     * @return a {@link JaxbXmlMarshaller} for {@link StoreBatch}
+     */
     public static XmlMarshaller<StoreBatch> createStoreMarshaller() {
         return new JaxbXmlMarshaller<>(StoreBatch.class);
     }

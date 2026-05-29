@@ -12,21 +12,47 @@ import javax.xml.validation.SchemaFactory;
 import java.io.File;
 import java.nio.file.Paths;
 
+/**
+ * JAXB-based implementation of {@link XmlMarshaller}.
+ * <p>
+ * Configures the marshaller with indented output, UTF-8 encoding,
+ * namespace prefix mapping, and optional XSD validation. If the type
+ * belongs to the store domain, it applies a post-processing decorator
+ * to inject additional namespaces.
+ * </p>
+ *
+ * @param <T> the root object type to marshal
+ */
 public class JaxbXmlMarshaller<T> implements XmlMarshaller<T> {
 
     private final Class<T> type;
     private final StoreNamespaceDecorator namespaceDecorator;
 
+    /**
+     * @param type the batch class to marshal
+     */
     public JaxbXmlMarshaller(Class<T> type) {
         this.type = type;
         this.namespaceDecorator = new StoreNamespaceDecorator();
     }
 
+    /**
+     * @param type                the batch class to marshal
+     * @param namespaceDecorator  custom namespace decorator for store XML
+     */
     JaxbXmlMarshaller(Class<T> type, StoreNamespaceDecorator namespaceDecorator) {
         this.type = type;
         this.namespaceDecorator = namespaceDecorator;
     }
 
+    /**
+     * Marshals the given object to XML with optional XSD validation and
+     * post-processing for store namespaces.
+     *
+     * @param data       the object to marshal
+     * @param xsdPath    path to the XSD schema (nullable)
+     * @param outputPath path for the generated XML file
+     */
     @Override
     public void marshal(T data, String xsdPath, String outputPath) {
         try {

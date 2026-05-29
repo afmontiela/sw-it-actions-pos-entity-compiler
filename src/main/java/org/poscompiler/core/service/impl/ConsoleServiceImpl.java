@@ -7,6 +7,13 @@ import org.poscompiler.user.service.UserService;
 
 import java.util.List;
 
+/**
+ * Implementation of {@link ConsoleService}.
+ * <p>
+ * Validates CLI parameters and delegates processing to the user or
+ * store service based on the entity flag.
+ * </p>
+ */
 public class ConsoleServiceImpl implements ConsoleService {
 
     private final UserService userService;
@@ -32,16 +39,22 @@ public class ConsoleServiceImpl implements ConsoleService {
                     pathList.get(0), pathList.get(1), pathList.get(2),
                     params.isPost()
             );
-            default -> throw new RuntimeException(entity + " no soportado");
+            default -> throw new RuntimeException("Unsupported entity: " + entity);
         };
     }
 
+    /**
+     * Validates the CLI parameters before processing.
+     *
+     * @param params the parsed CLI parameters
+     * @throws IllegalArgumentException if entity is unknown or positional args are insufficient
+     */
     private void validate(CliParametersDTO params) {
         if ("unknown".equals(params.getEntity())) {
-            throw new IllegalArgumentException("Debe especificar una entidad usando -Dentity=user|store");
+            throw new IllegalArgumentException("Specify an entity using -Dentity=user|store");
         }
         if (params.getPositionalArgs().size() < 3) {
-            throw new IllegalArgumentException("Faltan argumentos posicionales requeridos (origen, xsd, destino).");
+            throw new IllegalArgumentException("Missing required positional arguments (input, xsd, output).");
         }
     }
 }

@@ -7,6 +7,16 @@ import org.poscompiler.core.service.XmlMarshaller;
 
 import java.util.List;
 
+/**
+ * Generic orchestrator for CSV → XML conversion.
+ * <p>
+ * Implements the pipeline pattern: reads CSV records, maps them to a
+ * batch object, and serializes to XML with XSD validation.
+ * </p>
+ *
+ * @param <I> the input DTO type (CSV row)
+ * @param <O> the output batch type
+ */
 public class CSVtoXMLService<I, O> implements CsvConverter {
 
     private final CsvReader<I> csvReader;
@@ -23,12 +33,8 @@ public class CSVtoXMLService<I, O> implements CsvConverter {
 
     @Override
     public void process(String csvPath, String xsdPath, String outputPath) {
-        // 1. Lee cualquier DTO (I)
         List<I> records = csvReader.read(csvPath);
-
-        // 2. Transforma cualquier DTO (I) en cualquier Batch (O)
         O batch = batchMapper.mapToBatch(records);
-        // 3. Escribe el XML
         xmlMarshaller.marshal(batch, xsdPath, outputPath);
     }
 

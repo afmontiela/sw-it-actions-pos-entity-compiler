@@ -15,10 +15,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Implementation of {@link CsvReader} using OpenCSV.
+ * <p>
+ * Reads CSV files skipping the header row and converts each line into
+ * a {@link LayoutUserDTO} via {@link LayoutUserDTOMapper}. Folder scanning
+ * is done in parallel using a thread pool.
+ * </p>
+ */
 public class OpenCsvReader implements CsvReader {
 
     private static final int MAX_THREADS = Runtime.getRuntime().availableProcessors();
 
+    /**
+     * Reads a CSV file, skips the header, and maps each row to {@link LayoutUserDTO}.
+     *
+     * @param csvPath path to the CSV file
+     * @return list of parsed user DTOs
+     */
     @Override
     public List<LayoutUserDTO> read(String csvPath) {
         List<LayoutUserDTO> records = new ArrayList<>();
@@ -34,6 +48,12 @@ public class OpenCsvReader implements CsvReader {
         return records;
     }
 
+    /**
+     * Reads all CSV files from a folder in parallel using a thread pool.
+     *
+     * @param folderPath path to the folder
+     * @return aggregated list of all parsed DTOs
+     */
     @Override
     public List<LayoutUserDTO> scanFolder(String folderPath) {
         ScanFolder scanFolder = new ScanFolderImpl();

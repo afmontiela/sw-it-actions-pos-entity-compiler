@@ -8,8 +8,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
+/**
+ * Implementation of {@link ScanFolder} that lists {@code *.csv} files
+ * in a directory using {@link Files#newDirectoryStream}.
+ */
 public class ScanFolderImpl implements ScanFolder {
 
+    /**
+     * @param directoryPath path to the directory
+     * @return list of absolute paths of {@code *.csv} files
+     */
     @Override
     public List<String> getCSVRoutes(String directoryPath) {
         List<String> fileList = new java.util.ArrayList<>();
