@@ -6,6 +6,10 @@ import jakarta.xml.bind.annotation.XmlElement;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * JAXB binding representing a time period element within a user schedule.
+ * <p>Maps to the {@code core} namespace with a day-of-week identifier.</p>
+ */
 @Getter
 @Setter
 @XmlAccessorType(XmlAccessType.FIELD)

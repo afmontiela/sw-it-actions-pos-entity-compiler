@@ -8,6 +8,10 @@ import org.poscompiler.store.service.StoreMapper;
 
 import java.util.List;
 
+/**
+ * {@link BatchMapper} implementation that converts a list of {@link LayoutTiendaDTO} records
+ * into a single {@link StoreBatch} XML root object by delegating to a {@link StoreMapper}.
+ */
 public class StoreBatchMapper implements BatchMapper<LayoutTiendaDTO, StoreBatch> {
 
     private final StoreMapper storeMapper;

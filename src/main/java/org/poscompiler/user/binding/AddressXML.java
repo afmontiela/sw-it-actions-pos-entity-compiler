@@ -8,6 +8,10 @@ import lombok.Getter;
 import lombok.Setter;
 import org.poscompiler.core.Constants;
 
+/**
+ * JAXB binding representing an address element within a user XML.
+ * <p>Contains default placeholder values for country code, type, and template flag.</p>
+ */
 @Setter
 @Getter
 @XmlAccessorType(XmlAccessType.FIELD)

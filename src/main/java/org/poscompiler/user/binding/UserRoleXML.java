@@ -7,6 +7,10 @@ import lombok.Getter;
 import lombok.Setter;
 import org.poscompiler.core.Constants;
 
+/**
+ * JAXB binding representing a user role assignment within a UserXML.
+ * <p>Contains role and region identifiers with namespace-qualified elements.</p>
+ */
 @Setter
 @Getter
 @XmlAccessorType(XmlAccessType.FIELD)

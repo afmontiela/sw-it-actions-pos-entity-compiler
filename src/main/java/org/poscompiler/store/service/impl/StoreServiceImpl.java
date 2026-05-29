@@ -14,11 +14,21 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+/**
+ * Implementation of {@link StoreService} that processes TXT/DAT input, converts to XML using
+ * a {@link TXTtoXMLService}, optionally posts the result to a remote API, and returns the output path.
+ */
 public class StoreServiceImpl implements StoreService {
 
     private TXTtoXMLService txTtoXMLService;
     private HttpClientRestApi clientRestApi;
 
+    /**
+     * Constructs a StoreServiceImpl with the required TXT-to-XML service and HTTP client.
+     *
+     * @param txTtoXMLService the TXT-to-XML conversion orchestrator
+     * @param clientRestApi   the HTTP client for optional API posting
+     */
     public StoreServiceImpl(TXTtoXMLService txTtoXMLService, HttpClientRestApi clientRestApi) {
         this.txTtoXMLService = txTtoXMLService;
         this.clientRestApi = clientRestApi;

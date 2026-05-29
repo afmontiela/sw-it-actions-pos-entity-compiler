@@ -15,11 +15,20 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Implementation of {@link HttpClientRestApi} using the Java 11+ native {@link HttpClient}.
+ * <p>Supports GET, binary POST, and multipart file uploads with configurable base URI.</p>
+ */
 public class JavaNativeHttpClient implements HttpClientRestApi {
 
     private final HttpClient client;
     private final String baseUri;
 
+    /**
+     * Constructs a JavaNativeHttpClient with the given base URI.
+     *
+     * @param baseUri the base URI prepended to all API request paths
+     */
     public JavaNativeHttpClient(String baseUri) {
         this.baseUri = baseUri;
         this.client = HttpClient.newBuilder()
@@ -59,6 +68,15 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
         }
     }
 
+    /**
+     * Posts a file as multipart/form-data using the file's local path.
+     *
+     * @param path           the API endpoint path (relative to base URI)
+     * @param localFilePath  the local file system path to the file
+     * @param headers        additional HTTP headers to include
+     * @return the HTTP response wrapped in an {@link HttpResponseDTO}
+     * @throws RuntimeException if the file cannot be read
+     */
     public HttpResponseDTO<String> postFile(String path, String localFilePath, Map<String, String> headers) {
         try {
             Path file = Paths.get(localFilePath);

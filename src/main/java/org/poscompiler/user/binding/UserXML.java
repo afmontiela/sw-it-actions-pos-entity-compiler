@@ -10,6 +10,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * JAXB binding representing a POS user XML element.
+ * <p>Maps all user fields including credentials, address, time periods, and profile template
+ * to namespace-qualified XML elements.</p>
+ */
 @Getter
 @Setter
 @XmlRootElement(name = "user", namespace = "http://www.enactor.com/retail")

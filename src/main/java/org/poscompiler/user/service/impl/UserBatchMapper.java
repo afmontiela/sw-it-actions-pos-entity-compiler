@@ -8,6 +8,10 @@ import org.poscompiler.user.service.UserMapper;
 
 import java.util.List;
 
+/**
+ * {@link BatchMapper} implementation that converts a list of {@link LayoutUserDTO} records
+ * into a single {@link UserBatch} XML root object by delegating to a {@link UserMapper}.
+ */
 public class UserBatchMapper implements BatchMapper<LayoutUserDTO, UserBatch> {
 
     private final UserMapper userMapper;

@@ -9,6 +9,12 @@ import org.poscompiler.core.LocalDateTimeAdapter;
 import java.time.LocalDateTime;
 
 
+/**
+ * JAXB binding representing a store XML element.
+ * <p>Maps all store fields including location, address, operational settings, safe, and template
+ * to namespace-qualified XML elements. Contains nested static classes for {@link LocationAddress}
+ * and {@link Safe}.</p>
+ */
 @Getter
 @Setter
 @XmlAccessorType(XmlAccessType.FIELD)

@@ -8,6 +8,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Implementation of {@link StoreMapper} that converts {@link LayoutTiendaDTO} records
+ * into {@link StoreXML} JAXB objects using hardcoded placeholder values for fields
+ * not present in the input layout (template key, branch number, safe details).
+ */
 public class LayoutStoreMapper implements StoreMapper {
     @Override
     public List<StoreXML> mapToList(List<LayoutTiendaDTO> records) {

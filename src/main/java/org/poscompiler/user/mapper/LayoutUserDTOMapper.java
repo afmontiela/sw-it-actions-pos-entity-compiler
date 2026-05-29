@@ -2,8 +2,19 @@ package org.poscompiler.user.mapper;
 
 import org.poscompiler.user.dto.LayoutUserDTO;
 
+/**
+ * Utility mapper for converting a String array (from CSV parsing) into a {@link LayoutUserDTO}.
+ * <p>Each index in the array corresponds to a specific field as defined by the CSV layout.</p>
+ */
 public class LayoutUserDTOMapper {
 
+    /**
+     * Converts a String array from CSV parsing into a populated {@link LayoutUserDTO}.
+     * <p>Array indices correspond to CSV column positions as defined by the input layout.</p>
+     *
+     * @param values the String array with exactly 15 elements from the CSV row
+     * @return a fully populated {@link LayoutUserDTO}
+     */
     public static LayoutUserDTO fromStringArray(String[] values) {
         LayoutUserDTO dto = new LayoutUserDTO();
         dto.setCompany(values[0]);

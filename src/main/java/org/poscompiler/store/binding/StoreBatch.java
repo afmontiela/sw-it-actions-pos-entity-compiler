@@ -6,6 +6,10 @@ import lombok.Setter;
 
 import java.util.List;
 
+/**
+ * JAXB root element for a batch of store XML records.
+ * <p>Wraps a list of {@link StoreXML} elements under a {@code <Batch>} root.</p>
+ */
 @Getter
 @Setter
 @XmlRootElement(name = "Batch", namespace = "http://www.enactor.com/retail")

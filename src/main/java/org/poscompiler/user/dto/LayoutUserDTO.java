@@ -4,6 +4,11 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/**
+ * DTO representing a raw user record parsed from a CSV layout file.
+ * <p>Contains all fields extracted from the input CSV, including credentials,
+ * template identifiers, and operation flags for each environment (OS, Application, Offline).</p>
+ */
 @Setter
 @Getter
 @NoArgsConstructor

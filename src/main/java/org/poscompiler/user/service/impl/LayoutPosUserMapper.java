@@ -13,11 +13,21 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Implementation of {@link UserMapper} that converts {@link LayoutUserDTO} records
+ * into {@link UserXML} JAXB objects using a {@link ProfileRoleService} for template resolution
+ * and a {@link RandomUserIdGenerator} for user ID generation.
+ */
 public class LayoutPosUserMapper implements UserMapper {
 
     private final ProfileRoleService profileRoleService;
     private final UserIdGenerator userIdGenerator;
 
+    /**
+     * Constructs a LayoutPosUserMapper with the given profile role service.
+     *
+     * @param profileRoleService the service used to resolve template keys from application template IDs
+     */
     public LayoutPosUserMapper(ProfileRoleService profileRoleService) {
         this.profileRoleService = profileRoleService;
         this.userIdGenerator = new RandomUserIdGenerator();

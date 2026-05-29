@@ -15,11 +15,21 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+/**
+ * Implementation of {@link UserService} that processes CSV input, converts to XML using
+ * a {@link CsvConverter}, optionally posts the result to a remote API, and returns the output path.
+ */
 public class UserServiceImpl implements UserService {
 
     private CsvConverter csvConverter;
     private HttpClientRestApi clientRestApi;
 
+    /**
+     * Constructs a UserServiceImpl with the required converters and HTTP client.
+     *
+     * @param csvConverter      the CSV converter used to process and marshal user data
+     * @param httpClientRestApi the HTTP client for optional API posting
+     */
     public UserServiceImpl(CsvConverter csvConverter, HttpClientRestApi httpClientRestApi) {
         this.csvConverter = csvConverter;
         this.clientRestApi = httpClientRestApi;

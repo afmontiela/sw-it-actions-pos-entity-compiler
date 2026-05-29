@@ -5,6 +5,10 @@ import lombok.Getter;
 import lombok.Setter;
 import org.poscompiler.core.Constants;
 
+/**
+ * Model representing a profile role mapping for POS users.
+ * <p>Associates an application template ID with a user profile template and an IDM identifier.</p>
+ */
 @Getter
 @Setter
 @AllArgsConstructor

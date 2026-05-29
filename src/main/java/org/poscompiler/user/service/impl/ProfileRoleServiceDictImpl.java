@@ -6,6 +6,11 @@ import org.poscompiler.user.service.ProfileRoleService;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * In-memory dictionary implementation of {@link ProfileRoleService}.
+ * <p>Provides a hardcoded set of ten profile roles mapping application template IDs
+ * (e.g., "00000001") to POS user profile templates (e.g., "SALES", "SUPERVISOR").</p>
+ */
 public class ProfileRoleServiceDictImpl implements ProfileRoleService {
 
     private Map<String, ProfileRole> profileRoleMap =
