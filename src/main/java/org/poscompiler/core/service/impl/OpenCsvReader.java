@@ -2,10 +2,12 @@ package org.poscompiler.core.service.impl;
 
 import com.opencsv.CSVReader;
 import com.opencsv.exceptions.CsvValidationException;
+import org.poscompiler.core.exception.InvalidCsvFileException;
 import org.poscompiler.core.service.*;
 import org.poscompiler.user.dto.LayoutUserDTO;
 import org.poscompiler.user.mapper.LayoutUserDTOMapper;
 
+import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -32,9 +34,11 @@ public class OpenCsvReader implements CsvReader {
      *
      * @param csvPath path to the CSV file
      * @return list of parsed user DTOs
+     * @throws InvalidCsvFileException
      */
     @Override
     public List<LayoutUserDTO> read(String csvPath) {
+
         List<LayoutUserDTO> records = new ArrayList<>();
         try (CSVReader reader = new CSVReader(new FileReader(csvPath))) {
             reader.readNext();
@@ -42,9 +46,16 @@ public class OpenCsvReader implements CsvReader {
             while ((line = reader.readNext()) != null) {
                 records.add(LayoutUserDTOMapper.fromStringArray(line));
             }
+        } catch (FileNotFoundException e) {
+            throw new InvalidCsvFileException("File not found: " + csvPath, e);
         } catch (IOException | CsvValidationException e) {
-            throw new RuntimeException("Error reading CSV: " + e.getMessage(), e);
+            throw new InvalidCsvFileException("Error reading CSV: " + csvPath, e);
         }
+
+        if (records.isEmpty()) {
+            throw new InvalidCsvFileException("CSV file has no data rows: " + csvPath);
+        }
+
         return records;
     }
 
