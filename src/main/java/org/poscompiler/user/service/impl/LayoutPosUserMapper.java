@@ -46,7 +46,7 @@ public class LayoutPosUserMapper implements UserMapper {
 
         UserXML user = new UserXML();
 
-        String userId = userIdGenerator.generate();
+        String userId = dto.getUserId();
 
         user.setDateTimeActivated(LocalDateTime.now());
         user.setPasswordLastChanged(LocalDateTime.now());
