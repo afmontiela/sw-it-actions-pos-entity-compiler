@@ -1,16 +1,16 @@
 package org.poscompiler.core.context;
 
+import io.github.cdimascio.dotenv.Dotenv;
 import org.poscompiler.core.Constants;
 import org.poscompiler.core.controller.ConsoleController;
 import org.poscompiler.core.factory.ConverterFactory;
 import org.poscompiler.core.service.ConsoleService;
+import org.poscompiler.core.service.EntityService;
+import org.poscompiler.core.service.XmlPoster;
 import org.poscompiler.core.service.impl.ConsoleServiceImpl;
+import org.poscompiler.core.service.impl.EntityServiceImpl;
 import org.poscompiler.httpclient.service.HttpClientRestApi;
 import org.poscompiler.httpclient.service.impl.JavaNativeHttpClient;
-import org.poscompiler.store.service.StoreService;
-import org.poscompiler.store.service.impl.StoreServiceImpl;
-import org.poscompiler.user.service.UserService;
-import org.poscompiler.user.service.impl.UserServiceImpl;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -46,19 +46,32 @@ public final class ApplicationContext {
         HttpClientRestApi clientRestApi = new JavaNativeHttpClient(Constants.API_ENACTOR_URL);
         beanRegistry.put(HttpClientRestApi.class, clientRestApi);
 
-        UserService userService = new UserServiceImpl(
+        String authToken = Dotenv.load().get("API_AUTH");
+
+        XmlPoster xmlPoster = new XmlPoster(
+                clientRestApi,
+                authToken,
+                Constants.API_ENACTOR_URL_IMPORT,
+                Constants.API_ENACTOR_URL_ASYNC_FALSE
+        );
+        beanRegistry.put(XmlPoster.class, xmlPoster);
+
+        EntityService userService = new EntityServiceImpl(
                 ConverterFactory.createUserConverter(),
-                clientRestApi
+                xmlPoster,
+                "users"
         );
-        beanRegistry.put(UserService.class, userService);
+        beanRegistry.put(EntityService.class, userService);
 
-        StoreService storeService = new StoreServiceImpl(
+        Map<String, EntityService> entityServices = new HashMap<>();
+        entityServices.put("user", userService);
+        entityServices.put("store", new EntityServiceImpl(
                 ConverterFactory.createStoreConverter(),
-                clientRestApi
-        );
-        beanRegistry.put(StoreService.class, storeService);
+                xmlPoster,
+                "stores"
+        ));
 
-        ConsoleService consoleService = new ConsoleServiceImpl(userService, storeService);
+        ConsoleService consoleService = new ConsoleServiceImpl(entityServices);
         beanRegistry.put(ConsoleService.class, consoleService);
 
         ConsoleController consoleController = new ConsoleController(consoleService);

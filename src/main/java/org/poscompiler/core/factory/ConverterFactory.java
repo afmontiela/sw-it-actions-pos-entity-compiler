@@ -17,12 +17,13 @@ import org.poscompiler.user.service.impl.LayoutPosUserMapper;
 import org.poscompiler.user.service.impl.ProfileRoleServiceDictImpl;
 import org.poscompiler.user.service.impl.UserBatchMapper;
 
+import java.io.File;
+
 /**
  * Factory that assembles the complete conversion pipeline for each entity.
  * <p>
- * Builds and returns the appropriate orchestrator ({@link CsvConverter}
- * for users, {@link TXTtoXMLService} for stores) with all its
- * dependencies: reader, mapper, batch mapper, and marshaller.
+ * Builds and returns the appropriate {@link EntityConverter} for each entity
+ * type, with all its dependencies: reader, mapper, batch mapper, and marshaller.
  * </p>
  */
 public abstract class ConverterFactory {
@@ -30,28 +31,39 @@ public abstract class ConverterFactory {
     /**
      * Creates the full conversion pipeline for user CSV files.
      *
-     * @return a configured {@link CsvConverter} for user entities
+     * @return a configured {@link EntityConverter} for user entities
      */
-    public static CsvConverter createUserConverter() {
+    public static EntityConverter createUserConverter() {
         XmlMarshaller<UserBatch> marshaller = MarshallerFactory.createUserMarshaller();
         ProfileRoleService profileService = new ProfileRoleServiceDictImpl();
         UserMapper userMapper = new LayoutPosUserMapper(profileService);
         BatchMapper<LayoutUserDTO, UserBatch> batchMapper = new UserBatchMapper(userMapper);
         CsvReader<LayoutUserDTO> reader = new OpenCsvReader();
-        return new CSVtoXMLService(reader, batchMapper, marshaller);
+        CsvConverter csvConverter = new CSVtoXMLService(reader, batchMapper, marshaller);
+
+        return (inputPath, xsdPath, outputPath) -> {
+            File f = new File(inputPath);
+            if (f.isDirectory()) {
+                csvConverter.processFolder(inputPath, xsdPath, outputPath);
+            } else {
+                csvConverter.process(inputPath, xsdPath, outputPath);
+            }
+        };
     }
 
     /**
      * Creates the full conversion pipeline for store TXT/DAT files.
      *
-     * @return a configured {@link TXTtoXMLService} for store entities
+     * @return a configured {@link EntityConverter} for store entities
      */
-    public static TXTtoXMLService createStoreConverter() {
+    public static EntityConverter createStoreConverter() {
         XmlMarshaller<StoreBatch> marshaller = MarshallerFactory.createStoreMarshaller();
         StoreMapper storeMapper = new LayoutStoreMapper();
         BatchMapper<LayoutTiendaDTO, StoreBatch> batchMapper = new StoreBatchMapper(storeMapper);
         TxtReader<LayoutTiendaDTO> reader = ReaderFactory.createLayoutTiendaReader();
-        return new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
+        TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
+
+        return txtConverter::process;
     }
 
 }
