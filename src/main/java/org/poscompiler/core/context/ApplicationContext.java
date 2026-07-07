@@ -70,6 +70,11 @@ public final class ApplicationContext {
                 xmlPoster,
                 "stores"
         ));
+        entityServices.put("exchangerate", new EntityServiceImpl(
+                ConverterFactory.createExchangeRateConverter(),
+                xmlPoster,
+                "exchangerates"
+        ));
 
         ConsoleService consoleService = new ConsoleServiceImpl(entityServices);
         beanRegistry.put(ConsoleService.class, consoleService);
