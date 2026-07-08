@@ -1,6 +1,6 @@
 package org.poscompiler.core.service.impl;
 
-import org.poscompiler.core.service.BatchMapper;
+import org.poscompiler.core.mapper.BatchMapper;
 import org.poscompiler.core.service.TXTtoXMLService;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.XmlMarshaller;
