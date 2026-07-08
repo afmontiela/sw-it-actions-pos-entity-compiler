@@ -19,7 +19,7 @@ import java.util.List;
  * and a {@link RandomUserIdGenerator} for user ID generation.
  */
 // TODO: change the class name
-public class UserDtoToEnactorXmlMapper implements Mapper<UserCsvDTO, EnactorUserXML> {
+public class UserCsvDtoToEnactorXmlMapper implements Mapper<UserCsvDTO, EnactorUserXML> {
 
     private final ProfileRoleService profileRoleService;
     private final UserIdGenerator userIdGenerator;
@@ -29,7 +29,7 @@ public class UserDtoToEnactorXmlMapper implements Mapper<UserCsvDTO, EnactorUser
      *
      * @param profileRoleService the service used to resolve template keys from application template IDs
      */
-    public UserDtoToEnactorXmlMapper(ProfileRoleService profileRoleService) {
+    public UserCsvDtoToEnactorXmlMapper(ProfileRoleService profileRoleService) {
         this.profileRoleService = profileRoleService;
         this.userIdGenerator = new RandomUserIdGenerator();
     }

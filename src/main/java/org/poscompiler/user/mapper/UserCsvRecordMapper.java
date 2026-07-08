@@ -7,7 +7,7 @@ import org.poscompiler.user.exception.InvalidUserDataException;
  * Utility mapper for converting a String array (from CSV parsing) into a {@link UserCsvDTO}.
  * <p>Each index in the array corresponds to a specific field as defined by the CSV layout.</p>
  */
-public class LayoutUserDTOMapper {
+public class UserCsvRecordMapper {
 
     /**
      * Converts a String array from CSV parsing into a populated {@link UserCsvDTO}.
