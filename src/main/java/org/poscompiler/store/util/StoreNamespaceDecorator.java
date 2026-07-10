@@ -1,4 +1,4 @@
-package org.poscompiler.store.service.impl;
+package org.poscompiler.store.util;
 
 import org.poscompiler.store.binding.StoreBatch;
 

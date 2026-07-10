@@ -4,7 +4,7 @@ import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Marshaller;
 import org.poscompiler.core.service.XmlMarshaller;
-import org.poscompiler.store.service.impl.StoreNamespaceDecorator;
+import org.poscompiler.store.util.StoreNamespaceDecorator;
 
 import javax.xml.XMLConstants;
 import javax.xml.validation.Schema;
