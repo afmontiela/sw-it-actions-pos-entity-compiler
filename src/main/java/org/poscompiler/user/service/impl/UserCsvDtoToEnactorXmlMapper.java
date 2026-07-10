@@ -14,18 +14,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Implementation of {@link UserMapper} that converts {@link UserCsvDTO} records
+ * Implementation of {@link Mapper} that converts {@link UserCsvDTO} records
  * into {@link EnactorUserXML} JAXB objects using a {@link ProfileRoleService} for template resolution
  * and a {@link RandomUserIdGenerator} for user ID generation.
  */
-// TODO: change the class name
 public class UserCsvDtoToEnactorXmlMapper implements Mapper<UserCsvDTO, EnactorUserXML> {
 
     private final ProfileRoleService profileRoleService;
     private final UserIdGenerator userIdGenerator;
 
     /**
-     * Constructs a LayoutPosUserMapper with the given profile role service.
+     * Constructs a UserCsvDtoToEnactorXmlMapper with the given profile role service.
      *
      * @param profileRoleService the service used to resolve template keys from application template IDs
      */

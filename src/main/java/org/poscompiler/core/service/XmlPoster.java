@@ -9,6 +9,14 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+/**
+ * HTTP poster that reads a generated XML file from disk and sends it
+ * to a configurable Enactor REST API endpoint.
+ * <p>Uses an {@link HttpClientRestApi} for binary POST
+ * with {@code Content-Type: application/xml} and Bearer token authentication.
+ * The API path is constructed by concatenating the base import URL, the file name,
+ * and the async parameter.</p>
+ */
 public class XmlPoster {
 
     private final HttpClientRestApi httpClient;

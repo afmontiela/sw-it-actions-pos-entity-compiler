@@ -9,6 +9,11 @@ import lombok.Setter;
 
 import java.util.List;
 
+/**
+ * JAXB root element for a batch of exchange rate XML records.
+ * <p>Wraps a list of {@link EnactorExchangeRateXML} elements under a {@code <Batch>} root
+ * in the {@code http://www.enactor.com/retail} namespace.</p>
+ */
 @Getter
 @Setter
 @XmlRootElement(name = "Batch", namespace = "http://www.enactor.com/retail")

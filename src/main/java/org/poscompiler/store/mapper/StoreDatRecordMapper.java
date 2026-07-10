@@ -7,7 +7,7 @@ import org.poscompiler.store.binding.EnactorStoreXML;
 import java.time.LocalDateTime;
 
 /**
- * Implementation of {@link StoreMapper} that converts {@link StoreDatDTO} records
+ * Implementation of {@link Mapper} that converts {@link StoreDatDTO} records
  * into {@link EnactorStoreXML} JAXB objects using hardcoded placeholder values for fields
  * not present in the input layout (template key, branch number, safe details).
  */

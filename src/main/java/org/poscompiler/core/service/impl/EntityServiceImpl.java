@@ -5,6 +5,12 @@ import org.poscompiler.core.service.EntityService;
 import org.poscompiler.core.service.XmlPoster;
 import org.poscompiler.core.util.PathUtils;
 
+/**
+ * Standard implementation of {@link EntityService}.
+ * <p>Delegates conversion to an {@link EntityConverter} and optionally posts the result
+ * via {@link XmlPoster}. The output path is built with a timestamped file name
+ * using {@link org.poscompiler.core.util.PathUtils#buildTimestampedPath}.</p>
+ */
 public class EntityServiceImpl implements EntityService {
 
     private final EntityConverter converter;

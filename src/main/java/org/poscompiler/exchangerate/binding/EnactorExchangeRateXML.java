@@ -12,6 +12,11 @@ import org.poscompiler.core.LocalDateTimeAdapter;
 
 import java.time.LocalDateTime;
 
+/**
+ * JAXB binding representing an exchange rate XML element for the Enactor API.
+ * <p>Maps currency conversion fields (fromCurrency, toCurrency, rates, dates) to
+ * namespace-qualified XML elements under the {@code http://www.enactor.com/retail} namespace.</p>
+ */
 @Getter
 @Setter
 @NoArgsConstructor

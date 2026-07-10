@@ -9,7 +9,7 @@ import lombok.Setter;
 import org.poscompiler.core.Constants;
 
 /**
- * JAXB binding representing a user name element within UserXML.
+ * JAXB binding representing a user name element within {@link EnactorUserXML}.
  * <p>Contains the surname field used for display name mapping.</p>
  */
 @Setter

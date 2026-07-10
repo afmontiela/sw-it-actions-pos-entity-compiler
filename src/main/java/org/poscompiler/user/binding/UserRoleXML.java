@@ -8,7 +8,7 @@ import lombok.Setter;
 import org.poscompiler.core.Constants;
 
 /**
- * JAXB binding representing a user role assignment within a UserXML.
+ * JAXB binding representing a user role assignment within a {@link EnactorUserXML}.
  * <p>Contains role and region identifiers with namespace-qualified elements.</p>
  */
 @Setter

@@ -9,6 +9,12 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
+/**
+ * Implementation of {@link org.poscompiler.core.mapper.Mapper} that converts {@link ExchangeRateDatDTO} records
+ * into {@link EnactorExchangeRateXML} JAXB objects.
+ * <p>Computes the sell rate by dividing unit by rate with 6-decimal precision,
+ * and sets hardcoded values for target currency (MXN) and date range (12 hours).</p>
+ */
 public class ExchangeRateDatRecordMapper implements Mapper<ExchangeRateDatDTO, EnactorExchangeRateXML> {
 
     @Override
