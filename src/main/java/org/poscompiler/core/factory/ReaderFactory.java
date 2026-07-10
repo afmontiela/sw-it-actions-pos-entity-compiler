@@ -1,7 +1,7 @@
 package org.poscompiler.core.factory;
 
 import org.poscompiler.exchangerate.dto.ExchangeRateDTO;
-import org.poscompiler.store.dto.LayoutTiendaDTO;
+import org.poscompiler.store.dto.StoreDatDTO;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.impl.TxtReaderBufferedImpl;
 
@@ -19,12 +19,12 @@ public class ReaderFactory {
      * Uses pipe ({@code |}) as delimiter, skips header, expects 20 fields.
      * </p>
      *
-     * @return a configured {@link TxtReader} for {@link LayoutTiendaDTO}
+     * @return a configured {@link TxtReader} for {@link StoreDatDTO}
      */
-    public static TxtReader<LayoutTiendaDTO> createLayoutTiendaReader() {
+    public static TxtReader<StoreDatDTO> createLayoutTiendaReader() {
         return new TxtReaderBufferedImpl<>(
                 fields -> {
-                    LayoutTiendaDTO dto = LayoutTiendaDTO.builder()
+                    StoreDatDTO dto = StoreDatDTO.builder()
                             .banner(fields[0])
                             .retailerLocationDisplayName(fields[1])
                             .storeNumber(fields[2])
