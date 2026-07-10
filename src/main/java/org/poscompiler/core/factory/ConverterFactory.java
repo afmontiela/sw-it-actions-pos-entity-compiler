@@ -7,6 +7,10 @@ import org.poscompiler.core.service.*;
 import org.poscompiler.core.service.impl.OpenCsvReader;
 import org.poscompiler.core.service.impl.CSVtoXMLService;
 import org.poscompiler.core.service.impl.TXTtoXMLServiceImpl;
+import org.poscompiler.exchangerate.binding.EnactorExchangeRateXML;
+import org.poscompiler.exchangerate.binding.ExchangeRateBatch;
+import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
+import org.poscompiler.exchangerate.mapper.ExchangeRateDatRecordMapper;
 import org.poscompiler.store.binding.StoreBatch;
 import org.poscompiler.store.binding.EnactorStoreXML;
 import org.poscompiler.store.dto.StoreDatDTO;
@@ -84,7 +88,17 @@ public abstract class ConverterFactory {
     }
 
     public static EntityConverter createExchangeRateConverter() {
-        return null;
+        XmlMarshaller<ExchangeRateBatch> marshaller = MarshallerFactory.createExchangeMarshaller();
+        Mapper<ExchangeRateDatDTO, EnactorExchangeRateXML> exchangeRateMapper = new ExchangeRateDatRecordMapper();
+        BatchMapper<ExchangeRateDatDTO, ExchangeRateBatch> batchMapper = new AbstractBatchMapper<>(
+                exchangeRateMapper, ExchangeRateBatch::new, ExchangeRateBatch::setBatches
+        );
+        TxtReader<ExchangeRateDatDTO> reader = ReaderFactory.createLayoutExchangeRateReader();
+        TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
+
+        return (inputPath, xsdPath, outputPath) -> {
+            txtConverter.process(inputPath, xsdPath, outputPath);
+        };
     }
 
 }
