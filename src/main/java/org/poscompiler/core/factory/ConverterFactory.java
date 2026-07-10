@@ -6,6 +6,11 @@ import org.poscompiler.core.mapper.Mapper;
 import org.poscompiler.core.service.*;
 import org.poscompiler.core.service.impl.OpenCsvReader;
 import org.poscompiler.core.service.impl.CSVtoXMLService;
+import org.poscompiler.core.service.impl.TXTtoXMLServiceImpl;
+import org.poscompiler.store.binding.StoreBatch;
+import org.poscompiler.store.binding.EnactorStoreXML;
+import org.poscompiler.store.dto.StoreDatDTO;
+import org.poscompiler.store.mapper.StoreDatRecordMapper;
 import org.poscompiler.user.binding.EnactorUserXML;
 import org.poscompiler.user.binding.UserBatch;
 import org.poscompiler.user.dto.UserCsvDTO;
@@ -65,13 +70,17 @@ public abstract class ConverterFactory {
      * @return a configured {@link EntityConverter} for store entities
      */
     public static EntityConverter createStoreConverter() {
-//        XmlMarshaller<StoreBatch> marshaller = MarshallerFactory.createStoreMarshaller();
-//        StoreMapper storeMapper = new LayoutStoreMapper();
-//        BatchMapper<LayoutTiendaDTO, StoreBatch> batchMapper = new StoreBatchMapper(storeMapper);
-//        TxtReader<LayoutTiendaDTO> reader = ReaderFactory.createLayoutTiendaReader();
-//        TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
+        XmlMarshaller<StoreBatch> marshaller = MarshallerFactory.createStoreMarshaller();
+        Mapper<StoreDatDTO, EnactorStoreXML> storeMapper = new StoreDatRecordMapper();
+        BatchMapper<StoreDatDTO, StoreBatch> batchMapper = new AbstractBatchMapper<>(
+                storeMapper, StoreBatch::new, StoreBatch::setBatches
+        );
+        TxtReader<StoreDatDTO> reader = ReaderFactory.createLayoutTiendaReader();
+        TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
 
-        return null;
+        return (inputPath, xsdPath, outputPath) -> {
+            txtConverter.process(inputPath, xsdPath, outputPath);
+        };
     }
 
     public static EntityConverter createExchangeRateConverter() {
