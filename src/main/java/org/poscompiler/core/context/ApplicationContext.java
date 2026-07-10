@@ -43,11 +43,20 @@ public final class ApplicationContext {
     private void bootstrapContainer() {
         System.out.println("[IoC] Initializing bean container...");
 
+        /*
+            Client Rest API
+         */
         HttpClientRestApi clientRestApi = new JavaNativeHttpClient(Constants.API_ENACTOR_URL);
         beanRegistry.put(HttpClientRestApi.class, clientRestApi);
 
+        /*
+            Load ENV vars
+         */
         String authToken = Dotenv.load().get("API_AUTH");
 
+        /*
+            Xml poster for send xml to Enactor
+         */
         XmlPoster xmlPoster = new XmlPoster(
                 clientRestApi,
                 authToken,
@@ -56,29 +65,52 @@ public final class ApplicationContext {
         );
         beanRegistry.put(XmlPoster.class, xmlPoster);
 
+        /*
+            ======================================================
+            Beans to convert internal entities to Enactor Entities
+            ======================================================
+         */
+        Map<String, EntityService> entityServices = new HashMap<>();
+
+        /*
+            User converter
+         */
         EntityService userService = new EntityServiceImpl(
                 ConverterFactory.createUserConverter(),
                 xmlPoster,
                 "users"
         );
-        beanRegistry.put(EntityService.class, userService);
-
-        Map<String, EntityService> entityServices = new HashMap<>();
         entityServices.put("user", userService);
-        entityServices.put("store", new EntityServiceImpl(
+
+        /*
+            Store converter
+         */
+        EntityService storeService = new EntityServiceImpl(
                 ConverterFactory.createStoreConverter(),
                 xmlPoster,
                 "stores"
-        ));
-        entityServices.put("exchangerate", new EntityServiceImpl(
+        );
+        entityServices.put("store", storeService);
+
+        /*
+            Exchangerate converter
+         */
+        EntityService exchangerateService = new EntityServiceImpl(
                 ConverterFactory.createExchangeRateConverter(),
                 xmlPoster,
                 "exchangerates"
-        ));
+        );
+        entityServices.put("exchangerate", exchangerateService);
 
+        /*
+            Console service
+         */
         ConsoleService consoleService = new ConsoleServiceImpl(entityServices);
         beanRegistry.put(ConsoleService.class, consoleService);
 
+        /*
+            Console controller
+         */
         ConsoleController consoleController = new ConsoleController(consoleService);
         beanRegistry.put(ConsoleController.class, consoleController);
 
