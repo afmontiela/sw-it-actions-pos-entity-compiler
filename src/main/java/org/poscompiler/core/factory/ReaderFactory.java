@@ -1,6 +1,6 @@
 package org.poscompiler.core.factory;
 
-import org.poscompiler.exchangerate.dto.ExchangeRateDTO;
+import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
 import org.poscompiler.store.dto.StoreDatDTO;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.impl.TxtReaderBufferedImpl;
@@ -41,10 +41,10 @@ public class ReaderFactory {
         );
     }
 
-    public static TxtReader<ExchangeRateDTO> createLayoutExchangeRateReader() {
+    public static TxtReader<ExchangeRateDatDTO> createLayoutExchangeRateReader() {
         return new TxtReaderBufferedImpl<>(
                 fields -> {
-                    ExchangeRateDTO dto = ExchangeRateDTO.builder()
+                    ExchangeRateDatDTO dto = ExchangeRateDatDTO.builder()
                             .currencyCode(fields[0].replace("\"", ""))
                             .rate(fields[1].replace("\"", ""))
                             .unit(fields[2].replace("\"", ""))

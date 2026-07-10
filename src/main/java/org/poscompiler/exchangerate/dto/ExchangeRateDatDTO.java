@@ -2,15 +2,13 @@ package org.poscompiler.exchangerate.dto;
 
 import lombok.*;
 
-import java.math.BigDecimal;
-
 @Setter
 @Getter
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
 @ToString
-public class ExchangeRateDTO {
+public class ExchangeRateDatDTO {
     private String currencyCode;
     private String rate;
     private String unit;

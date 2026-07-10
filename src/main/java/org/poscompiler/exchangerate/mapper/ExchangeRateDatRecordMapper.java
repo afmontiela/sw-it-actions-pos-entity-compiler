@@ -1,18 +1,18 @@
-package org.poscompiler.exchangerate.mapper.impl;
+package org.poscompiler.exchangerate.mapper;
 
 import org.poscompiler.core.mapper.Mapper;
 import org.poscompiler.exchangerate.binding.EnactorExchangeRateXML;
-import org.poscompiler.exchangerate.dto.ExchangeRateDTO;
+import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
-public class LayoutExchangeRateMapper implements Mapper<ExchangeRateDTO, EnactorExchangeRateXML> {
+public class ExchangeRateDatRecordMapper implements Mapper<ExchangeRateDatDTO, EnactorExchangeRateXML> {
 
     @Override
-    public EnactorExchangeRateXML mapToXML(ExchangeRateDTO record) {
+    public EnactorExchangeRateXML mapToXML(ExchangeRateDatDTO record) {
         EnactorExchangeRateXML enactorExchangeRateXML = new EnactorExchangeRateXML();
         enactorExchangeRateXML.setFromCurrencyId(record.getCurrencyCode());
         enactorExchangeRateXML.setToCurrencyId("MXN");
