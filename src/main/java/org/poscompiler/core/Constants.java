@@ -1,5 +1,7 @@
 package org.poscompiler.core;
 
+import java.time.LocalDateTime;
+
 /**
  * Central constants for the POS compiler.
  * <p>
@@ -17,6 +19,23 @@ public abstract class Constants {
     public static final String DEFAULT_LOCATION_ID = "0261";
     /** Default display name for testing. */
     public static final String DEFAULT_DISPLAY_NAME = "Test DisplayName";
+
+    /**
+     * Exchange rate
+     */
+    public static final String TO_CURRENCY_ID = "MXN";
+    public static final LocalDateTime START_DATE = LocalDateTime.now();
+    public static final LocalDateTime END_DATE = LocalDateTime.of(9999, 12, 1, 23, 0, 0);
+    public static final String ISO_CURRENCY_CODE_BELIZE_DOLLAR = "BZD";
+    public static final String ISO_CURRENCY_CODE_CANADIAN_DOLLAR = "CAD";
+    public static final String ISO_CURRENCY_CODE_EURO = "EUR";
+    public static final String ISO_CURRENCY_CODE_QUETZAL = "GTQ";
+    public static final String ISO_CURRENCY_CODE_US_DOLLAR = "USD";
+    public static final String SAP_CURRENCY_CODE_BELIZE_DOLLAR = "DB";
+    public static final String SAP_CURRENCY_CODE_CANADIAN_DOLLAR = "DC";
+    public static final String SAP_CURRENCY_CODE_EURO = "EU";
+    public static final String SAP_CURRENCY_CODE_QUETZAL = "QT";
+    public static final String SAP_CURRENCY_CODE_US_DOLLAR = "US";
 
     /** Base URL for the Enactor REST API. */
     public static final String API_ENACTOR_URL = "http://localhost:39833/WebRestApi/rest";
