@@ -37,6 +37,11 @@ public abstract class Constants {
     public static final String SAP_CURRENCY_CODE_QUETZAL = "QT";
     public static final String SAP_CURRENCY_CODE_US_DOLLAR = "US";
 
+    /**
+     * Stores
+     */
+
+
     /** Base URL for the Enactor REST API. */
     public static final String API_ENACTOR_URL = "http://localhost:39833/WebRestApi/rest";
     /** Configuration import endpoint path. */

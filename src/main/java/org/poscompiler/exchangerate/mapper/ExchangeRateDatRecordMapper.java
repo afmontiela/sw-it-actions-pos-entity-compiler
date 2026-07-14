@@ -23,7 +23,7 @@ public class ExchangeRateDatRecordMapper implements Mapper<ExchangeRateDatDTO, E
     public EnactorExchangeRateXML mapToXML(ExchangeRateDatDTO record) {
         EnactorExchangeRateXML enactorExchangeRateXML = new EnactorExchangeRateXML();
         enactorExchangeRateXML.setFromCurrencyId(
-                CompleteDatFileCurrencyCode.completeCurrency(record.getCurrencyCode())
+                CompleteDatFileCurrencyCode.codes.get(record.getCurrencyCode())
         );
         enactorExchangeRateXML.setToCurrencyId(Constants.TO_CURRENCY_ID);
         enactorExchangeRateXML.setStartDate(Constants.START_DATE);
