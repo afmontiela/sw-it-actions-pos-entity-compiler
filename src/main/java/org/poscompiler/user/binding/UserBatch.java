@@ -11,7 +11,7 @@ import java.util.List;
 
 /**
  * JAXB root element for a batch of user XML records.
- * <p>Wraps a list of {@link UserXML} elements under a {@code <Batch>} root.</p>
+ * <p>Wraps a list of {@link EnactorUserXML} elements under a {@code <Batch>} root.</p>
  */
 @Getter
 @Setter
@@ -19,5 +19,5 @@ import java.util.List;
 @XmlAccessorType(XmlAccessType.FIELD)
 public class UserBatch {
     @XmlElement(name = "user", namespace = "http://www.enactor.com/retail")
-    private List<UserXML> users;
+    private List<EnactorUserXML> users;
 }

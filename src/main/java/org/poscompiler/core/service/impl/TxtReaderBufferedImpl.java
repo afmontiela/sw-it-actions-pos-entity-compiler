@@ -4,6 +4,7 @@ import org.poscompiler.core.service.TxtReader;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -78,8 +79,8 @@ public class TxtReaderBufferedImpl<T> implements TxtReader<T> {
                 T record = lineMapper.apply(fields.toArray(new String[0]));
                 records.add(record);
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (IOException e) {
+            throw new RuntimeException("Error reading file: " + txtPath, e);
         }
 
         return records;

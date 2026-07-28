@@ -4,8 +4,8 @@ import com.opencsv.CSVReader;
 import com.opencsv.exceptions.CsvValidationException;
 import org.poscompiler.core.exception.InvalidCsvFileException;
 import org.poscompiler.core.service.*;
-import org.poscompiler.user.dto.LayoutUserDTO;
-import org.poscompiler.user.mapper.LayoutUserDTOMapper;
+import org.poscompiler.user.dto.UserCsvDTO;
+import org.poscompiler.user.mapper.UserCsvRecordMapper;
 
 import java.io.FileNotFoundException;
 import java.io.FileReader;
@@ -16,35 +16,42 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * Implementation of {@link CsvReader} using OpenCSV.
  * <p>
  * Reads CSV files skipping the header row and converts each line into
- * a {@link LayoutUserDTO} via {@link LayoutUserDTOMapper}. Folder scanning
+ * a {@link UserCsvDTO} via {@link UserCsvRecordMapper}. Folder scanning
  * is done in parallel using a thread pool.
  * </p>
  */
-public class OpenCsvReader implements CsvReader {
+public class OpenCsvReader<T> implements CsvReader<T> {
 
     private static final int MAX_THREADS = Runtime.getRuntime().availableProcessors();
 
+    private final Function<String[], T> lineMapper;
+
+    public OpenCsvReader(Function<String[], T> lineMapper) {
+        this.lineMapper = lineMapper;
+    }
+
     /**
-     * Reads a CSV file, skips the header, and maps each row to {@link LayoutUserDTO}.
+     * Reads a CSV file, skips the header, and maps each row to {@link UserCsvDTO}.
      *
      * @param csvPath path to the CSV file
      * @return list of parsed user DTOs
      * @throws InvalidCsvFileException
      */
     @Override
-    public List<LayoutUserDTO> read(String csvPath) {
+    public List<T> read(String csvPath) {
 
-        List<LayoutUserDTO> records = new ArrayList<>();
+        List<T> records = new ArrayList<>();
         try (CSVReader reader = new CSVReader(new FileReader(csvPath))) {
-            reader.readNext();
+            reader.readNext(); // skip header
             String[] line;
             while ((line = reader.readNext()) != null) {
-                records.add(LayoutUserDTOMapper.fromStringArray(line));
+                records.add(lineMapper.apply(line));
             }
         } catch (FileNotFoundException e) {
             throw new InvalidCsvFileException("File not found: " + csvPath, e);
@@ -66,10 +73,10 @@ public class OpenCsvReader implements CsvReader {
      * @return aggregated list of all parsed DTOs
      */
     @Override
-    public List<LayoutUserDTO> scanFolder(String folderPath) {
+    public List<T> scanFolder(String folderPath) {
         ScanFolder scanFolder = new ScanFolderImpl();
         List<String> csvPaths = scanFolder.getCSVRoutes(folderPath);
-        List<LayoutUserDTO> allRecords = Collections.synchronizedList(new ArrayList<>());
+        List<T> allRecords = Collections.synchronizedList(new ArrayList<>());
 
         if (csvPaths.isEmpty()) {
             return allRecords;
@@ -82,7 +89,7 @@ public class OpenCsvReader implements CsvReader {
             for (String csvPath : csvPaths) {
                 executor.submit(() -> {
                     try {
-                        List<LayoutUserDTO> records = read(csvPath);
+                        List<T> records = read(csvPath);
                         allRecords.addAll(records);
                     } catch (Exception e) {
                         System.err.println("Error processing " + csvPath + ": " + e.getMessage());

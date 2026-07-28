@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
 @Setter
 @XmlAccessorType(XmlAccessType.FIELD)
 @XmlType(name = "store", namespace = "http://www.enactor.com/retail")
-public class StoreXML {
+public class EnactorStoreXML {
 
     @XmlElement(name = "description", namespace = "http://www.enactor.com/retail")
     private String description;
@@ -52,7 +52,7 @@ public class StoreXML {
     @XmlElement(name = "safe", namespace = "http://www.enactor.com/retail")
     private Safe safe;
 
-    public StoreXML() {
+    public EnactorStoreXML() {
         this.locationAddress = new LocationAddress();
         this.safe = new Safe();
     }

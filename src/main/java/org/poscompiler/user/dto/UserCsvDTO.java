@@ -12,7 +12,7 @@ import lombok.Setter;
 @Setter
 @Getter
 @NoArgsConstructor
-public class LayoutUserDTO {
+public class UserCsvDTO {
     private String company;
     private String store;
     private String operationString;

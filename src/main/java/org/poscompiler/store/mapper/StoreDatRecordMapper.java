@@ -1,31 +1,20 @@
-package org.poscompiler.store.service.impl;
+package org.poscompiler.store.mapper;
 
-import org.poscompiler.store.dto.LayoutTiendaDTO;
-import org.poscompiler.store.binding.StoreXML;
-import org.poscompiler.store.service.StoreMapper;
+import org.poscompiler.core.mapper.Mapper;
+import org.poscompiler.store.dto.StoreDatDTO;
+import org.poscompiler.store.binding.EnactorStoreXML;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * Implementation of {@link StoreMapper} that converts {@link LayoutTiendaDTO} records
- * into {@link StoreXML} JAXB objects using hardcoded placeholder values for fields
+ * Implementation of {@link Mapper} that converts {@link StoreDatDTO} records
+ * into {@link EnactorStoreXML} JAXB objects using hardcoded placeholder values for fields
  * not present in the input layout (template key, branch number, safe details).
  */
-public class LayoutStoreMapper implements StoreMapper {
+public class StoreDatRecordMapper implements Mapper<StoreDatDTO, EnactorStoreXML> {
     @Override
-    public List<StoreXML> mapToList(List<LayoutTiendaDTO> records) {
-        List<StoreXML> batches = new ArrayList<>(records.size());
-        for (LayoutTiendaDTO record : records) {
-            batches.add(mapToSingle(record));
-        }
-        return batches;
-    }
-
-    @Override
-    public StoreXML mapToSingle(LayoutTiendaDTO record) {
-        StoreXML storeXML = new StoreXML();
+    public EnactorStoreXML mapToXML(StoreDatDTO record) {
+        EnactorStoreXML storeXML = new EnactorStoreXML();
         storeXML.setDescription("description");
         storeXML.setLocationType("store");
         storeXML.setStartDate(LocalDateTime.now());

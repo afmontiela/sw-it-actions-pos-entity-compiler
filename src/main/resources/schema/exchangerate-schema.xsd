@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.enactor.com/retail"
+           xmlns:retail="http://www.enactor.com/retail"
+           xmlns:core="http://www.enactor.com/core"
+           elementFormDefault="qualified">
+
+    <xs:import namespace="http://www.enactor.com/core" />
+
+    <xs:element name="Batch">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element ref="retail:exchangeRate" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="exchangeRate">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="fromCurrencyId" type="xs:string" minOccurs="0"/>
+                <xs:element name="toCurrencyId" type="xs:string" minOccurs="0"/>
+                <xs:element name="startDate" type="xs:dateTime" minOccurs="0"/>
+                <xs:element name="endDate" type="xs:dateTime" minOccurs="0"/>
+                <xs:element name="exchangeRateGroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="locationId" type="xs:string" minOccurs="0"/>
+                <xs:element name="tenderId" type="xs:string" minOccurs="0"/>
+                <xs:element name="buyRate" type="xs:decimal" minOccurs="0"/>
+                <xs:element name="sellRate" type="xs:decimal" minOccurs="0"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+</xs:schema>

@@ -1,26 +1,26 @@
 package org.poscompiler.user.mapper;
 
-import org.poscompiler.user.dto.LayoutUserDTO;
+import org.poscompiler.user.dto.UserCsvDTO;
 import org.poscompiler.user.exception.InvalidUserDataException;
 
 /**
- * Utility mapper for converting a String array (from CSV parsing) into a {@link LayoutUserDTO}.
+ * Utility mapper for converting a String array (from CSV parsing) into a {@link UserCsvDTO}.
  * <p>Each index in the array corresponds to a specific field as defined by the CSV layout.</p>
  */
-public class LayoutUserDTOMapper {
+public class UserCsvRecordMapper {
 
     /**
-     * Converts a String array from CSV parsing into a populated {@link LayoutUserDTO}.
+     * Converts a String array from CSV parsing into a populated {@link UserCsvDTO}.
      * <p>Array indices correspond to CSV column positions as defined by the input layout.</p>
      *
      * @param values the String array with exactly 15 elements from the CSV row
-     * @return a fully populated {@link LayoutUserDTO}
+     * @return a fully populated {@link UserCsvDTO}
      */
-    public static LayoutUserDTO fromStringArray(String[] values) {
+    public static UserCsvDTO fromStringArray(String[] values) {
         if (values == null || values.length < 15) {
             throw new InvalidUserDataException("Array must have 15 elements");
         }
-        LayoutUserDTO dto = new LayoutUserDTO();
+        UserCsvDTO dto = new UserCsvDTO();
         dto.setCompany(values[0]);
         dto.setStore(values[1]);
         dto.setOperationString(values[2]);

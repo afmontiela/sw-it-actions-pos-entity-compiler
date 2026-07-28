@@ -1,6 +1,6 @@
 package org.poscompiler.core.service.impl;
 
-import org.poscompiler.core.service.BatchMapper;
+import org.poscompiler.core.mapper.BatchMapper;
 import org.poscompiler.core.service.CsvConverter;
 import org.poscompiler.core.service.CsvReader;
 import org.poscompiler.core.service.XmlMarshaller;

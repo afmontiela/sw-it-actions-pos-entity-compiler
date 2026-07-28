@@ -38,7 +38,7 @@ import java.util.List;
         "emailAddress",
         "emailPassword",
 })
-public class UserXML {
+public class EnactorUserXML {
 
     private static final String NS = "http://www.enactor.com/retail";
 
@@ -95,7 +95,7 @@ public class UserXML {
     @XmlElement(name = "timePeriod", namespace = NS)
     private List<TimePeriodXML> timePeriod;
 
-    public UserXML() {
+    public EnactorUserXML() {
         this.address = new AddressXML();
         this.userName = new UserNameXml();
         this.timePeriod = new ArrayList<>();
