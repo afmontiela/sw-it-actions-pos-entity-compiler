@@ -103,6 +103,16 @@ public final class ApplicationContext {
         entityServices.put("exchangerate", exchangerateService);
 
         /*
+            Commercial hierarchy converter
+         */
+        EntityService commercialHierarchyService = new EntityServiceImpl(
+                ConverterFactory.createCommercialHierarchyConverter(),
+                xmlPoster,
+                "mmgroups"
+        );
+        entityServices.put("commercialhierarchy", commercialHierarchyService);
+
+        /*
             Console service
          */
         ConsoleService consoleService = new ConsoleServiceImpl(entityServices);

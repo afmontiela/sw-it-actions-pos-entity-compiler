@@ -1,5 +1,6 @@
 package org.poscompiler.core.factory;
 
+import org.poscompiler.commercialhierarchy.binding.CommercialHierarchyBatch;
 import org.poscompiler.exchangerate.binding.ExchangeRateBatch;
 import org.poscompiler.store.binding.StoreBatch;
 import org.poscompiler.user.binding.UserBatch;
@@ -30,5 +31,9 @@ public class MarshallerFactory {
 
     public static XmlMarshaller<ExchangeRateBatch> createExchangeMarshaller() {
         return new JaxbXmlMarshaller<>(ExchangeRateBatch.class);
+    }
+
+    public static XmlMarshaller<CommercialHierarchyBatch> createMmGroupMarshaller() {
+        return new JaxbXmlMarshaller<>(CommercialHierarchyBatch.class);
     }
 }

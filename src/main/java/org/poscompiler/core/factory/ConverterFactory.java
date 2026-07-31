@@ -1,5 +1,9 @@
 package org.poscompiler.core.factory;
 
+import org.poscompiler.commercialhierarchy.binding.CommercialHierarchyBatch;
+import org.poscompiler.commercialhierarchy.binding.EnactorMmGroupXML;
+import org.poscompiler.commercialhierarchy.dto.CommercialHierarchyDatDTO;
+import org.poscompiler.commercialhierarchy.mapper.MmGroupDatRecordMapper;
 import org.poscompiler.core.mapper.AbstractBatchMapper;
 import org.poscompiler.core.mapper.BatchMapper;
 import org.poscompiler.core.mapper.Mapper;
@@ -94,6 +98,25 @@ public abstract class ConverterFactory {
                 exchangeRateMapper, ExchangeRateBatch::new, ExchangeRateBatch::setBatches
         );
         TxtReader<ExchangeRateDatDTO> reader = ReaderFactory.createLayoutExchangeRateReader();
+        TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
+
+        return (inputPath, xsdPath, outputPath) -> {
+            txtConverter.process(inputPath, xsdPath, outputPath);
+        };
+    }
+
+    /**
+     * Creates the full conversion pipeline for commercial hierarchy DAT files.
+     *
+     * @return a configured {@link EntityConverter} for commercial hierarchy entities
+     */
+    public static EntityConverter createCommercialHierarchyConverter() {
+        XmlMarshaller<CommercialHierarchyBatch> marshaller = MarshallerFactory.createMmGroupMarshaller();
+        Mapper<CommercialHierarchyDatDTO, EnactorMmGroupXML> mmGroupMapper = new MmGroupDatRecordMapper();
+        BatchMapper<CommercialHierarchyDatDTO, CommercialHierarchyBatch> batchMapper = new AbstractBatchMapper<>(
+                mmGroupMapper, CommercialHierarchyBatch::new, CommercialHierarchyBatch::setBatches
+        );
+        TxtReader<CommercialHierarchyDatDTO> reader = ReaderFactory.createLayoutMmGroupReader();
         TXTtoXMLService txtConverter = new TXTtoXMLServiceImpl<>(reader, batchMapper, marshaller);
 
         return (inputPath, xsdPath, outputPath) -> {
