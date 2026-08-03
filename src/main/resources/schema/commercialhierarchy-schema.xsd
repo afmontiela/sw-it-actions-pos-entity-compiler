@@ -5,6 +5,8 @@
            xmlns:core="http://www.enactor.com/core"
            elementFormDefault="qualified">
 
+    <xs:import namespace="http://www.enactor.com/core" />
+
     <xs:element name="Batch">
         <xs:complexType>
             <xs:sequence>
