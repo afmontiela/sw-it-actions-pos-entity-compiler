@@ -1,5 +1,6 @@
 package org.poscompiler.core.factory;
 
+import org.poscompiler.commercialhierarchy.binding.CommercialHierarchyBatch;
 import org.poscompiler.exchangerate.binding.ExchangeRateBatch;
 import org.poscompiler.store.binding.StoreBatch;
 import org.poscompiler.user.binding.UserBatch;
@@ -10,7 +11,7 @@ import org.poscompiler.core.service.impl.JaxbXmlMarshaller;
  * Factory for JAXB marshallers.
  * <p>
  * Centralizes the creation of {@link JaxbXmlMarshaller} for each
- * batch type (users and stores).
+ * batch type (users, stores, exchange rates, and commercial hierarchy).
  * </p>
  */
 public class MarshallerFactory {
@@ -30,5 +31,9 @@ public class MarshallerFactory {
 
     public static XmlMarshaller<ExchangeRateBatch> createExchangeMarshaller() {
         return new JaxbXmlMarshaller<>(ExchangeRateBatch.class);
+    }
+
+    public static XmlMarshaller<CommercialHierarchyBatch> createMmGroupMarshaller() {
+        return new JaxbXmlMarshaller<>(CommercialHierarchyBatch.class);
     }
 }

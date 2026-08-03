@@ -1,5 +1,6 @@
 package org.poscompiler.core.factory;
 
+import org.poscompiler.commercialhierarchy.dto.CommercialHierarchyDatDTO;
 import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
 import org.poscompiler.store.dto.StoreDatDTO;
 import org.poscompiler.core.service.TxtReader;
@@ -38,6 +39,29 @@ public class ReaderFactory {
                     return dto;
                 },
                 true, 20, "\\|"
+        );
+    }
+
+    /**
+     * Creates a pre-configured {@link TxtReader} for commercial hierarchy DAT files.
+     * <p>
+     * Uses pipe ({@code |}) as delimiter, skips header, expects 6 fields
+     * (direccion, descDireccion, seccion, denominacionClase, grupoArt, denomGrArtic).
+     * </p>
+     *
+     * @return a configured {@link TxtReader} for {@link CommercialHierarchyDatDTO}
+     */
+    public static TxtReader<CommercialHierarchyDatDTO> createLayoutMmGroupReader() {
+        return new TxtReaderBufferedImpl<>(
+                fields -> CommercialHierarchyDatDTO.builder()
+                        .direccion(fields[0])
+                        .descDireccion(fields[1])
+                        .seccion(fields[2])
+                        .denominacionClase(fields[3])
+                        .grupoArt(fields[4])
+                        .denomGrArtic(fields[5])
+                        .build(),
+                true, 6, "\\|"
         );
     }
 

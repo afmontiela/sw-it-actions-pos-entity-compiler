@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.enactor.com/retail"
+           xmlns:retail="http://www.enactor.com/retail"
+           xmlns:core="http://www.enactor.com/core"
+           elementFormDefault="qualified">
+
+    <xs:import namespace="http://www.enactor.com/core" />
+
+    <xs:element name="Batch">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element ref="retail:mmGroup" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="mmGroup">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="groupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="groupTypeId" type="xs:string" minOccurs="0"/>
+                <xs:element name="groupHierarchyId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level" type="xs:string" minOccurs="0"/>
+                <xs:element name="level10GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level1GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level2GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level3GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level4GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level5GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level6GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level7GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level8GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="level9GroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="name" type="xs:string" minOccurs="0"/>
+                <xs:element name="localisedName" minOccurs="0">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="http://www.enactor.com/core" processContents="lax" minOccurs="0"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="variantGroupId" type="xs:string" minOccurs="0"/>
+                <xs:element name="variantGroupTypeId" type="xs:string" minOccurs="0"/>
+                <xs:element name="variantGroupHierarchyId" type="xs:string" minOccurs="0"/>
+                <xs:element name="variantLevel" type="xs:string" minOccurs="0"/>
+                <xs:element name="externalReferenceId" type="xs:string" minOccurs="0"/>
+                <xs:element name="lastUpdated" type="xs:dateTime" minOccurs="0"/>
+                <xs:element name="allowPriceEntry" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="concession" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="forceMessageAcknowledgement" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="operatorMessage" type="xs:string" minOccurs="0"/>
+                <xs:element name="quantityEntry" type="xs:boolean" minOccurs="0"/>
+                <xs:element name="receiptMessage" type="xs:string" minOccurs="0"/>
+                <xs:element name="exportWarningMessage" type="xs:string" minOccurs="0"/>
+                <xs:element name="fasciaId" minOccurs="0">
+                    <xs:complexType>
+                        <xs:simpleContent>
+                            <xs:extension base="xs:string">
+                                <xs:attribute name="groupTypeId" type="xs:string"/>
+                            </xs:extension>
+                        </xs:simpleContent>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+</xs:schema>
