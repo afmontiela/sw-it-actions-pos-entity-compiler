@@ -11,7 +11,7 @@ import org.poscompiler.core.service.impl.JaxbXmlMarshaller;
  * Factory for JAXB marshallers.
  * <p>
  * Centralizes the creation of {@link JaxbXmlMarshaller} for each
- * batch type (users and stores).
+ * batch type (users, stores, exchange rates, and commercial hierarchy).
  * </p>
  */
 public class MarshallerFactory {
