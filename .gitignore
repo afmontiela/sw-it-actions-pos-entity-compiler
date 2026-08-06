@@ -41,6 +41,10 @@ lib/
 ### test ##
 examples/
 
+## REST runtime dirs ##
+schema/
+output/
+
 ## Maven jar dependencies###
 dependency-reduced-pom.xml
 
