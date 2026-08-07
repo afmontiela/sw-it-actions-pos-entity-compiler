@@ -165,7 +165,8 @@ public class JavaNativeHttpClient implements HttpClientRestApi {
             return new HttpResponseDTO<>(response.statusCode(), (T) response.body(), Map.of());
 
         } catch (Exception e) {
-            throw new RuntimeException("Error crítico en la petición POST binaria", e);
+            throw new RuntimeException(
+                    "Error al enviar POST binario a " + baseUri + path + ": " + e.getMessage(), e);
         }
     }
 }
