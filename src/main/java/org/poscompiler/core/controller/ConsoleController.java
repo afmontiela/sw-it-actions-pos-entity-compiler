@@ -29,7 +29,9 @@ public class ConsoleController implements CommandLineRunner {
      */
     @Override
     public void run(String... args) {
-        dispatch(args);
+        if (CliUtils.hasEntityFlag(args)) {
+            dispatch(args);
+        }
     }
 
     /**
