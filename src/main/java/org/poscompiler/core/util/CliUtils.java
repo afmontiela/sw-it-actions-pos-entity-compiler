@@ -39,4 +39,13 @@ public abstract class CliUtils {
         return params;
     }
 
+    public static boolean hasEntityFlag(String[] args) {
+        for (String arg : args) {
+            if (arg.startsWith(Constants.CLI_FLAG_STARTED + Constants.CLI_FLAG_FIELD + Constants.CLI_FLAG_EQUAL)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 }
