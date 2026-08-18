@@ -1,28 +1,27 @@
 package org.poscompiler;
 
+import org.poscompiler.core.controller.ConsoleController;
+import org.poscompiler.core.util.CliUtils;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Spring Boot entry point for the POS Entity Compiler application.
- * <p>Boots the Spring container (replacing the former manual IoC {@code ApplicationContext})
- * and delegates command-line arguments to {@link org.poscompiler.core.controller.ConsoleController},
- * which runs as a {@link org.springframework.boot.CommandLineRunner}.</p>
+ * <p>Runs in CLI mode when {@code -Dentity} is present (delegating to
+ * {@link ConsoleController} via a {@code CommandLineRunner}) and starts the
+ * embedded web server (REST API) otherwise.</p>
  */
 @SpringBootApplication
 public class Main {
 
-    /**
-     * Application entry point. Starts the Spring context and dispatches CLI arguments
-     * via the registered {@code CommandLineRunner}.
-     *
-     * @param args command-line arguments, including {@code -Dkey=value} flags and
-     *             the positional {@code <input> <xsd> <outputDir>} arguments
-     */
     public static void main(String[] args) {
-        SpringApplication app = new SpringApplication(Main.class);
-        app.setWebApplicationType(WebApplicationType.NONE);
-        System.exit(SpringApplication.exit(app.run(args)));
+        if (CliUtils.hasEntityFlag(args)) {
+            SpringApplication app = new SpringApplication(Main.class);
+            app.setWebApplicationType(WebApplicationType.NONE);
+            System.exit(SpringApplication.exit(app.run(args)));
+        } else {
+            SpringApplication.run(Main.class, args);
+        }
     }
 }
