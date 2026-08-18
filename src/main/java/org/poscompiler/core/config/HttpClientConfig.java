@@ -20,7 +20,7 @@ public class HttpClientConfig {
 
     @Bean
     public HttpClientRestApi httpClientRestApi(
-            @Value("${API_ENACTOR_URL:http://localhost:39833/WebRestApi/rest}") String url) {
+            @Value("${API_ENACTOR_URL}") String url) {
         return new JavaNativeHttpClient(url);
     }
 
@@ -33,7 +33,7 @@ public class HttpClientConfig {
      */
     @Bean
     public XmlPoster xmlPoster(HttpClientRestApi httpClient,
-                               @Value("${API_AUTH:}") String apiAuth) {
+                               @Value("${API_AUTH}") String apiAuth) {
         return new XmlPoster(
                 httpClient,
                 apiAuth,
