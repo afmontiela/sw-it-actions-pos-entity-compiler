@@ -42,8 +42,6 @@ public abstract class Constants {
      */
 
 
-    /** Base URL for the Enactor REST API. */
-    public static final String API_ENACTOR_URL = "http://localhost:39833/WebRestApi/rest";
     /** Configuration import endpoint path. */
     public static final String API_ENACTOR_URL_IMPORT = "/configuration/import/";
     /** Parameter to disable async import. */

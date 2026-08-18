@@ -2,8 +2,8 @@ package org.poscompiler.core.service;
 
 /**
  * Functional interface for converting an input file (CSV or TXT) into an XML output.
- * <p>Each entity type provides its own implementation assembled by
- * {@link org.poscompiler.core.factory.ConverterFactory}.</p>
+ * <p>Each entity type provides its own implementation, assembled as a Spring bean
+ * in the {@code org.poscompiler.core.config} package.</p>
  */
 @FunctionalInterface
 public interface EntityConverter {
