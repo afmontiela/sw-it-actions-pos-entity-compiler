@@ -42,11 +42,12 @@ class ContextLoadsTest {
     @Test
     void contextLoadsAndRegistersAllEntities() {
         assertNotNull(consoleService);
-        assertEquals(4, entityServices.size());
+        assertEquals(5, entityServices.size());
         assertTrue(entityServices.containsKey("user"));
         assertTrue(entityServices.containsKey("store"));
         assertTrue(entityServices.containsKey("exchangerate"));
         assertTrue(entityServices.containsKey("commercialhierarchy"));
+        assertTrue(entityServices.containsKey("letters"));
     }
 
     @Test
