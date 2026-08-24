@@ -2,6 +2,7 @@ package org.poscompiler.core.factory;
 
 import org.poscompiler.commercialhierarchy.dto.CommercialHierarchyDatDTO;
 import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
+import org.poscompiler.letters.dto.LetterGroupDatDTO;
 import org.poscompiler.store.dto.StoreDatDTO;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.impl.TxtReaderBufferedImpl;
@@ -62,6 +63,25 @@ public class ReaderFactory {
                         .denomGrArtic(fields[5])
                         .build(),
                 true, 6, "\\|"
+        );
+    }
+
+    /**
+     * Creates a pre-configured {@link TxtReader} for letter group DAT files.
+     * <p>
+     * Uses pipe ({@code |}) as delimiter, expects 2 fields
+     * (code, description) with no header row.
+     * </p>
+     *
+     * @return a configured {@link TxtReader} for {@link LetterGroupDatDTO}
+     */
+    public static TxtReader<LetterGroupDatDTO> createLayoutLetterReader() {
+        return new TxtReaderBufferedImpl<>(
+                fields -> LetterGroupDatDTO.builder()
+                        .code(fields[0])
+                        .description(fields[1])
+                        .build(),
+                false, 2, "\\|"
         );
     }
 

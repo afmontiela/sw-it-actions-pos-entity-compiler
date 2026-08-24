@@ -41,6 +41,7 @@ class XmlPosterTest {
         XmlPostException ex = assertThrows(XmlPostException.class, () -> poster.post(file.toString()));
 
         assertTrue(ex.getMessage().contains("/configuration/import/"));
+        assertTrue(ex.getMessage().contains("ConnectException"));
         assertNotNull(ex.getCause());
         assertTrue(ex.getCause().getCause() instanceof ConnectException);
     }
@@ -57,6 +58,8 @@ class XmlPosterTest {
 
         XmlPostException ex = assertThrows(XmlPostException.class, () -> poster.post(file.toString()));
 
+        assertTrue(ex.getMessage().contains("HTTP 404"));
+        assertTrue(ex.getMessage().contains("Not Found"));
         assertEquals(404, ex.getStatusCode());
         assertEquals("Not Found", ex.getResponseBody());
     }
