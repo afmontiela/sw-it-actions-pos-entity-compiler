@@ -51,7 +51,9 @@ public class XmlPoster {
         try {
             fileContent = Files.readAllBytes(localPath);
         } catch (IOException e) {
-            throw new XmlPostException("No se pudo leer el archivo XML generado: " + xmlOutputPath, apiPath, e);
+            String reason = rootCauseDescription(e);
+            throw new XmlPostException("No se pudo leer el archivo XML generado en '" + xmlOutputPath
+                    + "'. Causa: " + reason, apiPath, e);
         }
 
         System.out.println("Enviando " + fileName + " de forma binaria a " + apiPath + "...");
@@ -60,18 +62,38 @@ public class XmlPoster {
         try {
             response = httpClient.post(apiPath, fileContent, String.class, headers);
         } catch (RuntimeException e) {
+            String reason = rootCauseDescription(e);
+            String detail = e.getMessage() != null && !e.getMessage().isBlank()
+                    ? " Detalle: " + e.getMessage()
+                    : "";
             log.error("Falló el POST binario a Enactor en {}", apiPath, e);
-            throw new XmlPostException("Falló la petición POST a Enactor en " + apiPath, apiPath, e);
+            throw new XmlPostException("Falló la petición POST a Enactor. URL: " + apiPath
+                    + ". Causa: " + reason + "." + detail, apiPath, e);
         }
 
         if (!response.isSuccess()) {
+            String responseBody = response.getBody() == null || response.getBody().isBlank()
+                    ? "<sin cuerpo de respuesta>"
+                    : response.getBody();
             log.error("Enactor rechazó el archivo {} con status HTTP {}: {}",
-                    fileName, response.getStatusCode(), response.getBody());
-            throw new XmlPostException("Enactor rechazó el archivo " + fileName,
-                    apiPath, response.getStatusCode(), response.getBody());
+                    fileName, response.getStatusCode(), responseBody);
+            throw new XmlPostException("Enactor rechazó el archivo " + fileName
+                            + ". URL: " + apiPath
+                            + ". HTTP " + response.getStatusCode()
+                            + ". Respuesta API: " + responseBody,
+                    apiPath, response.getStatusCode(), responseBody);
         }
 
         System.out.println("Codigo de Respuesta HTTP: " + response.getStatusCode());
         System.out.println("Cuerpo de la Respuesta:\n" + response.getBody());
+    }
+
+    private String rootCauseDescription(Throwable throwable) {
+        Throwable cause = throwable;
+        while (cause.getCause() != null && cause.getCause() != cause) {
+            cause = cause.getCause();
+        }
+        String msg = cause.getMessage();
+        return cause.getClass().getSimpleName() + (msg != null && !msg.isBlank() ? ": " + msg : "");
     }
 }
