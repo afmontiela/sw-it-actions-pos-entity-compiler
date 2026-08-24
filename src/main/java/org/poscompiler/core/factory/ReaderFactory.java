@@ -1,6 +1,7 @@
 package org.poscompiler.core.factory;
 
 import org.poscompiler.commercialhierarchy.dto.CommercialHierarchyDatDTO;
+import org.poscompiler.employees.dto.EmployeeDTO;
 import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
 import org.poscompiler.letters.dto.LetterGroupDatDTO;
 import org.poscompiler.store.dto.StoreDatDTO;
@@ -96,6 +97,17 @@ public class ReaderFactory {
                     return dto;
                 },
                 false, 3, ","
+        );
+    }
+
+    public static TxtReader<EmployeeDTO> createLayoutEmployeeReader() {
+        return new TxtReaderBufferedImpl<>(
+                fields -> EmployeeDTO.builder()
+                        .idEmployee(fields[0].trim())
+                        .forename(fields[1].trim())
+                        .surname(fields[2].trim())
+                        .build(),
+                false, 3, "\\|"
         );
     }
 }

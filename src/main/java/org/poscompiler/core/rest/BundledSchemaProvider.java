@@ -23,6 +23,7 @@ public class BundledSchemaProvider {
         ENTITY_SCHEMAS.put("exchangerate", "exchangerate-schema.xsd");
         ENTITY_SCHEMAS.put("commercialhierarchy", "commercialhierarchy-schema.xsd");
         ENTITY_SCHEMAS.put("letters", "letters-schema.xsd");
+        ENTITY_SCHEMAS.put("employee", "employee-schema.xsd");
     }
 
     private final Map<String, String> resolvedPaths = new LinkedHashMap<>();
