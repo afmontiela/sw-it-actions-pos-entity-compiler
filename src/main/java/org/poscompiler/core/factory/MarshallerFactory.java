@@ -5,6 +5,7 @@ import org.poscompiler.employees.binding.EmployeeBatch;
 import org.poscompiler.exchangerate.binding.ExchangeRateBatch;
 import org.poscompiler.letters.binding.LetterGroupBatch;
 import org.poscompiler.store.binding.StoreBatch;
+import org.poscompiler.subbrands.binding.BrandBatch;
 import org.poscompiler.user.binding.UserBatch;
 import org.poscompiler.core.service.XmlMarshaller;
 import org.poscompiler.core.service.impl.JaxbXmlMarshaller;
@@ -46,5 +47,9 @@ public class MarshallerFactory {
 
     public static XmlMarshaller<EmployeeBatch> createEmployeeMarshaller() {
         return new JaxbXmlMarshaller<>(EmployeeBatch.class);
+    }
+
+    public static XmlMarshaller<BrandBatch> createBrandMarshaller() {
+        return new JaxbXmlMarshaller<>(BrandBatch.class);
     }
 }

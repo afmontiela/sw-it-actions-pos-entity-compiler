@@ -5,6 +5,7 @@ import org.poscompiler.employees.dto.EmployeeDTO;
 import org.poscompiler.exchangerate.dto.ExchangeRateDatDTO;
 import org.poscompiler.letters.dto.LetterGroupDatDTO;
 import org.poscompiler.store.dto.StoreDatDTO;
+import org.poscompiler.subbrands.dto.SubbrandsDatDTO;
 import org.poscompiler.core.service.TxtReader;
 import org.poscompiler.core.service.impl.TxtReaderBufferedImpl;
 
@@ -108,6 +109,16 @@ public class ReaderFactory {
                         .surname(fields[2].trim())
                         .build(),
                 false, 3, "\\|"
+        );
+    }
+
+    public static TxtReader<SubbrandsDatDTO> createLayoutSubbrandReader() {
+        return new TxtReaderBufferedImpl<>(
+                fields -> SubbrandsDatDTO.builder()
+                        .brandId(fields[0].trim())
+                        .brandName(fields[1].trim())
+                        .build(),
+                false, 2, "\\|"
         );
     }
 }
