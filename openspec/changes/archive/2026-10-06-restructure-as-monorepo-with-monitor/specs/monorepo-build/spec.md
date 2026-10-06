@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define cómo se organiza y se construye el monorepo `sw-it-actions-pos-entity-compiler`: el parent-pom, los dos módulos que aloja (`entity-compiler` y `pos-entity-monitor`) y las garantías de build que un desarrollador o pipeline puede asumir al clonar el repo. En esta propuesta `pos-entity-monitor` queda como un esqueleto Spring Boot vacío, listo para construir funcionalidad en propuestas posteriores.
+Define cómo se organiza y se construye el monorepo `sw-it-actions-pos-entity-compiler`: el parent-pom, los dos módulos que aloja (`entity-compiler` y `pos-entity-monitor`) y las garantías de build que un desarrollador o pipeline puede asumir al clonar el repo. Define cómo se organiza y se construye el monorepo `sw-it-actions-pos-entity-compiler`: el parent-pom, los dos módulos que aloja (`entity-compiler` y `pos-entity-monitor`) y las garantías de build (empaquetado, independencia runtime, preservación del comportamiento del compiler) que un desarrollador o pipeline puede asumir al clonar el repo. El comportamiento de dominio de cada módulo vive en su propia capability (`entity-compiler-*`, `pos-entity-monitor`).
 
 ## ADDED Requirements
 
