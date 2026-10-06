@@ -6,3 +6,15 @@ management:
     web:
       exposure:
         include: health
+
+spring:
+  cloud:
+    gcp:
+      project-id: ${GCP_PROJECT_ID}
+
+monitor:
+  pubsub:
+    listeners:
+      gcs-upload:
+        subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}
+        handler: gcsUploadEventHandler
