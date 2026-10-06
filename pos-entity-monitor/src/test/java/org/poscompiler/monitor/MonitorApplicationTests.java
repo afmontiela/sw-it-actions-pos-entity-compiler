@@ -1,14 +1,60 @@
 package org.poscompiler.monitor;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
-@SpringBootTest(webEnvironment = RANDOM_PORT)
+import com.google.cloud.pubsub.v1.Subscriber;
+import com.google.cloud.spring.pubsub.core.subscriber.PubSubSubscriberTemplate;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+
+/**
+ * Smoke test: the Spring context boots with the Pub/Sub listener framework wired in,
+ * without opening real GCP connections.
+ *
+ * <p>The real {@code PubSubSubscriberTemplate} autoconfigured by
+ * {@code spring-cloud-gcp-starter-pubsub} is replaced with a Mockito stub (see
+ * {@link TestConfig}) so the registrar's {@code subscribe(...)} call never crosses the
+ * network. {@code GcpPubSubAutoConfiguration} and {@code GcpContextAutoConfiguration}
+ * are excluded so no {@code CredentialsProvider} is built and no project-id client is
+ * initialized. The {@code GCP_PROJECT_ID} / {@code GCS_UPLOAD_SUBSCRIPTION_ID}
+ * placeholders in {@code application.yml} are satisfied via {@code properties = ...}
+ * so Spring's placeholder resolver stays happy.
+ */
+@SpringBootTest(
+        webEnvironment = RANDOM_PORT,
+        properties = {
+                "GCP_PROJECT_ID=test-project",
+                "GCS_UPLOAD_SUBSCRIPTION_ID=test-subscription",
+                "spring.autoconfigure.exclude="
+                        + "com.google.cloud.spring.autoconfigure.pubsub.GcpPubSubAutoConfiguration,"
+                        + "com.google.cloud.spring.autoconfigure.core.GcpContextAutoConfiguration"
+        }
+)
+@Import(MonitorApplicationTests.TestConfig.class)
 class MonitorApplicationTests {
 
     @Test
     void contextLoads() {
+    }
+
+    @TestConfiguration
+    static class TestConfig {
+
+        @Bean
+        @Primary
+        PubSubSubscriberTemplate stubSubscriberTemplate() {
+            PubSubSubscriberTemplate template = mock(PubSubSubscriberTemplate.class);
+            Subscriber subscriber = mock(Subscriber.class);
+            when(template.subscribe(any(String.class), any())).thenReturn(subscriber);
+            return template;
+        }
     }
 }
