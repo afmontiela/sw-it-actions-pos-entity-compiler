@@ -17,7 +17,7 @@
     <packaging>jar</packaging>
 
     <name>POS Entity Monitor</name>
-    <description>Skeleton Spring Boot application for the future POS entity monitoring service. No domain functionality yet.</description>
+    <description>Spring Boot service that consumes operational events (GCP Pub/Sub) from the production POS system. Phase 1: generic Pub/Sub listener framework + first concrete listener for GCS upload events.</description>
 
     <build>
         <plugins>
@@ -40,6 +40,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.google.cloud</groupId>
+            <artifactId>spring-cloud-gcp-starter-pubsub</artifactId>
         </dependency>
 
         <dependency>
