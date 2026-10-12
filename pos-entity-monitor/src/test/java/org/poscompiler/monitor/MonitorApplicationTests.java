@@ -24,15 +24,21 @@ import org.springframework.context.annotation.Primary;
  * {@link TestConfig}) so the registrar's {@code subscribe(...)} call never crosses the
  * network. {@code GcpPubSubAutoConfiguration} and {@code GcpContextAutoConfiguration}
  * are excluded so no {@code CredentialsProvider} is built and no project-id client is
- * initialized. The {@code GCP_PROJECT_ID} / {@code GCS_UPLOAD_SUBSCRIPTION_ID}
- * placeholders in {@code application.yml} are satisfied via {@code properties = ...}
- * so Spring's placeholder resolver stays happy.
+ * initialized. The six placeholders in {@code application.yml}
+ * ({@code GCP_PROJECT_ID}, {@code GCS_UPLOAD_SUBSCRIPTION_ID},
+ * {@code WORKER_PARSER_EXRATES_SUBSCRIPTION_ID}, {@code WORKER_MESSAGING_SUBSCRIPTION_ID},
+ * {@code WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}; {@code GOOGLE_APPLICATION_CREDENTIALS}
+ * is only read by the GCP autoconfig which is excluded here) are satisfied via
+ * {@code properties = ...} so Spring's placeholder resolver stays happy.
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
         properties = {
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-subscription",
+                "WORKER_PARSER_EXRATES_SUBSCRIPTION_ID=test-worker-parser-exrates",
+                "WORKER_MESSAGING_SUBSCRIPTION_ID=test-worker-messaging",
+                "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-worker-messaging-response",
                 "spring.autoconfigure.exclude="
                         + "com.google.cloud.spring.autoconfigure.pubsub.GcpPubSubAutoConfiguration,"
                         + "com.google.cloud.spring.autoconfigure.core.GcpContextAutoConfiguration"
