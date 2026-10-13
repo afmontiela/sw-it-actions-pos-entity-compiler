@@ -8,12 +8,21 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 import com.google.cloud.pubsub.v1.Subscriber;
 import com.google.cloud.spring.pubsub.core.subscriber.PubSubSubscriberTemplate;
 import org.junit.jupiter.api.Test;
-
+import org.poscompiler.monitor.rest.GlobalExceptionHandler;
+import org.poscompiler.monitor.rest.PipelineCorsConfig;
+import org.poscompiler.monitor.rest.PipelineEventsController;
+import org.poscompiler.monitor.rest.PipelineItemsController;
+import org.poscompiler.monitor.rest.PipelineRestProperties;
+import org.poscompiler.monitor.rest.PipelineRunsController;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Smoke test: the Spring context boots with the Pub/Sub listener framework wired in,
@@ -58,8 +67,24 @@ import org.springframework.context.annotation.Primary;
 @Import(MonitorApplicationTests.TestConfig.class)
 class MonitorApplicationTests {
 
+    @Autowired
+    private ApplicationContext context;
+
     @Test
     void contextLoads() {
+    }
+
+    @Test
+    void restApiBeansAreRegistered() {
+        // Added when the REST API change was applied — guards against accidental removal
+        // of @Component/@RestController annotations or renames that would silently drop
+        // the API endpoints at runtime.
+        assertNotNull(context.getBean(PipelineRestProperties.class));
+        assertNotNull(context.getBean(PipelineCorsConfig.class));
+        assertNotNull(context.getBean(GlobalExceptionHandler.class));
+        assertNotNull(context.getBean(PipelineRunsController.class));
+        assertNotNull(context.getBean(PipelineItemsController.class));
+        assertNotNull(context.getBean(PipelineEventsController.class));
     }
 
     @TestConfiguration

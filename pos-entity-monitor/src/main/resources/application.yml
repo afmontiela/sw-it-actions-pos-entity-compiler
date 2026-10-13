@@ -13,8 +13,17 @@ spring:
       project-id: ${GCP_PROJECT_ID}
   mongodb:
     uri: ${MONGODB_URI}
+  # NOTE: Boot 4.1 ships Jackson 3.x (tools.jackson.*) whose default serialization for
+  # java.time.Instant is already ISO-8601 with "Z" suffix, so NO extra config is needed.
+  # Do not add `spring.jackson.serialization.*` here — the relaxed kebab-case binding to
+  # `tools.jackson.databind.SerializationFeature` fails at startup (no enum constant). If
+  # a future override is needed, provide a programmatic `JsonMapper` bean instead.
 
 monitor:
+  api:
+    cors-origins: ${MONITOR_API_CORS_ORIGINS:}
+    max-page-size: ${MONITOR_API_MAX_PAGE_SIZE:200}
+    default-page-size: ${MONITOR_API_DEFAULT_PAGE_SIZE:50}
   timestamps:
     zones:
       orchestrator: America/Mexico_City
