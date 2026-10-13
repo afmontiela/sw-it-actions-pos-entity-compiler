@@ -8,10 +8,10 @@ Define el comportamiento del servicio de monitoreo (`pos-entity-monitor`) del si
 
 ### Requirement: El monitor arranca con configuración GCP válida y expone health
 
-El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication`, escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_SUBSCRIPTION_ID`, o `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID`.
+El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication`, escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas por el `application.yml` actual: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, o `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID`.
 
 #### Scenario: Arranque con configuración completa
-- **WHEN** se ejecuta `java -jar pos-entity-monitor/target/pos-entity-monitor-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_SUBSCRIPTION_ID` y `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` seteadas y resolubles
+- **WHEN** se ejecuta `java -jar pos-entity-monitor/target/pos-entity-monitor-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID` y `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` seteadas y resolubles
 - **THEN** Spring Boot inicializa el contexto correctamente
 - **AND** `GET http://localhost:8081/actuator/health` responde HTTP 200 con `{"status":"UP"}`
 - **AND** el proceso termina con exit code 0 al enviarle SIGINT / Ctrl+C
@@ -26,14 +26,29 @@ El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 que ar
 - **THEN** Spring falla al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.gcs-upload.subscription-id`)
 - **AND** el proceso termina con exit code distinto de 0
 
+#### Scenario: Falta ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID
+- **WHEN** se arranca el monitor sin `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`
+- **THEN** Spring falla al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.orchestrator-exrates.subscription-id`)
+- **AND** el proceso termina con exit code distinto de 0
+
 #### Scenario: Falta WORKER_PARSER_EXRATES_SUBSCRIPTION_ID
-- **WHEN** se arranca el monitor sin `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID`
-- **THEN** Spring falla al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-parser-exrates.subscription-id`)
+- **WHEN** se arranca el monitor sin `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID` (scenario heredado del naming de la fase 1; `application.yml` ya no referencia esta variable — se preserva en el MODIFIED sólo porque el validator refuses to drop scenarios y será removido en un change siguiente de limpieza)
+- **THEN** si en algún momento el yml volviera a referenciarla, Spring fallaría al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-parser-exrates.subscription-id`)
+- **AND** el proceso termina con exit code distinto de 0
+
+#### Scenario: Falta WORKER_PARSER_EXRATES_RESULT_SUBSCRIPTION_ID
+- **WHEN** se arranca el monitor sin `WORKER_PARSER_EXRATES_RESULT_SUBSCRIPTION_ID` (scenario heredado del naming de la fase 2+; `application.yml` ya no referencia esta variable — se preserva en el MODIFIED sólo porque el validator refuses to drop scenarios y será removido en un change siguiente de limpieza; la variable viva actual es `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`)
+- **THEN** si en algún momento el yml volviera a referenciarla, Spring fallaría al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-parser-exrates-result.subscription-id`)
+- **AND** el proceso termina con exit code distinto de 0
+
+#### Scenario: Falta WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID
+- **WHEN** se arranca el monitor sin `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`
+- **THEN** Spring falla al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-messaging-request.subscription-id`)
 - **AND** el proceso termina con exit code distinto de 0
 
 #### Scenario: Falta WORKER_MESSAGING_SUBSCRIPTION_ID
-- **WHEN** se arranca el monitor sin `WORKER_MESSAGING_SUBSCRIPTION_ID`
-- **THEN** Spring falla al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-messaging.subscription-id`)
+- **WHEN** se arranca el monitor sin `WORKER_MESSAGING_SUBSCRIPTION_ID` (scenario heredado del naming anterior; el listener `worker-messaging` fue eliminado en este change — se preserva en el MODIFIED sólo porque el validator refuses to drop scenarios y será removido en un change siguiente de limpieza)
+- **THEN** si en algún momento el yml volviera a referenciarla, Spring fallaría al arrancar con un mensaje de error que menciona la suscripción faltante (ya sea por nombre de la variable o por el path `monitor.pubsub.listeners.worker-messaging.subscription-id`)
 - **AND** el proceso termina con exit code distinto de 0
 
 #### Scenario: Falta WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID
@@ -98,36 +113,9 @@ El registro de listeners SHALL vivir completamente en `application.yml` bajo la 
 
 #### Scenario: Configuración por defecto en application.yml
 - **WHEN** se inspecciona `pos-entity-monitor/src/main/resources/application.yml`
-- **THEN** contiene al menos las entradas `monitor.pubsub.listeners.gcs-upload` (`subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}`, `handler: gcsUploadEventHandler`), `monitor.pubsub.listeners.worker-parser-exrates` (`subscription-id: ${WORKER_PARSER_EXRATES_SUBSCRIPTION_ID}`, `handler: exratesParserEventHandler`), `monitor.pubsub.listeners.worker-messaging` (`subscription-id: ${WORKER_MESSAGING_SUBSCRIPTION_ID}`, `handler: workerMessagingEventHandler`) y `monitor.pubsub.listeners.worker-messaging-response` (`subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}`, `handler: workerMessagingResponseEventHandler`)
+- **THEN** contiene exactamente las entradas `monitor.pubsub.listeners.gcs-upload` (`subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}`, `handler: gcsUploadEventHandler`), `monitor.pubsub.listeners.orchestrator-exrates` (`subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}`, `handler: exratesOrchestratorEventHandler`), `monitor.pubsub.listeners.worker-messaging-request` (`subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}`, `handler: workerMessagingRequestEventHandler`) y `monitor.pubsub.listeners.worker-messaging-response` (`subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}`, `handler: workerMessagingResponseEventHandler`)
 - **AND** no contiene literalmente el nombre de ninguna suscripción productiva
-
-### Requirement: Listener de worker-parser para la entidad `exrates`
-
-El módulo SHALL incluir un handler registrado bajo el nombre `worker-parser-exrates` cuyo `subscription-id` se lee de la variable de entorno `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID`. Al recibir un mensaje SHALL registrar en el log a nivel INFO el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8. SHALL NO parsear el payload a ningún modelo tipado, SHALL NO persistir ni correlacionar con otras entidades, SHALL NO exponer el evento por REST.
-
-#### Scenario: Log de un mensaje recibido
-- **WHEN** llega un mensaje a la suscripción `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID` con un payload cualquiera y atributos arbitrarios
-- **THEN** el log del monitor contiene una línea a nivel INFO que incluye el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8
-- **AND** el mensaje es ACK-eado inmediatamente después del log
-
-#### Scenario: Mensaje con payload no-UTF-8
-- **WHEN** llega un mensaje a la suscripción `WORKER_PARSER_EXRATES_SUBSCRIPTION_ID` cuyo payload no se puede decodificar como UTF-8 válido
-- **THEN** el handler loguea una línea INFO con el payload como representación hex (sin lanzar excepción) y hace ACK
-- **AND** el suscriptor sigue vivo
-
-### Requirement: Listener de worker-messaging para notificaciones del worker de mensajería saliente
-
-El módulo SHALL incluir un handler registrado bajo el nombre `worker-messaging` cuyo `subscription-id` se lee de la variable de entorno `WORKER_MESSAGING_SUBSCRIPTION_ID`. La suscripción recibe una notificación por cada evento publicado por el worker que envía mensajes salientes (sin discriminar sent/failed/retried a nivel de suscripción). Al recibir un mensaje SHALL registrar en el log a nivel INFO el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8. SHALL NO interpretar el payload ni disparar lógica downstream.
-
-#### Scenario: Log de una notificación recibida
-- **WHEN** llega un mensaje a la suscripción `WORKER_MESSAGING_SUBSCRIPTION_ID` con un payload cualquiera y atributos arbitrarios (p.ej. `eventType=sent|failed|retried` u otros)
-- **THEN** el log del monitor contiene una línea a nivel INFO que incluye el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8
-- **AND** el mensaje es ACK-eado inmediatamente después del log
-
-#### Scenario: Mensaje con payload no-UTF-8
-- **WHEN** llega un mensaje a la suscripción `WORKER_MESSAGING_SUBSCRIPTION_ID` cuyo payload no se puede decodificar como UTF-8 válido
-- **THEN** el handler loguea una línea INFO con el payload como representación hex (sin lanzar excepción) y hace ACK
-- **AND** el suscriptor sigue vivo
+- **AND** no contiene entradas obsoletas (`worker-messaging`, `worker-parser-exrates-result`, `worker-parser-exrates`)
 
 ### Requirement: Listener de respuesta del API al que publica worker-messaging
 
@@ -142,3 +130,37 @@ El módulo SHALL incluir un handler registrado bajo el nombre `worker-messaging-
 - **WHEN** llega un mensaje a la suscripción `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` cuyo payload no se puede decodificar como UTF-8 válido
 - **THEN** el handler loguea una línea INFO con el payload como representación hex (sin lanzar excepción) y hace ACK
 - **AND** el suscriptor sigue vivo
+
+### Requirement: Listener del comando del orchestator para la entidad `exrates`
+
+El módulo SHALL incluir un handler registrado bajo el nombre `orchestrator-exrates` cuyo `subscription-id` se lee de la variable de entorno `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`. La suscripción consume los comandos que el orchestator publica para disparar al worker-parser de la entidad `exrates` (el eslabón entre la notificación de GCS y el arranque del parser). Al recibir un mensaje SHALL registrar en el log a nivel INFO el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8. SHALL NO parsear el payload a un modelo tipado, SHALL NO disparar lógica downstream, SHALL NO correlacionar el comando con el resultado del parser aguas abajo.
+
+#### Scenario: Log de un comando recibido
+- **WHEN** llega un mensaje a la suscripción `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID` con un payload cualquiera y atributos arbitrarios (p.ej. `bucketId=...`, `objectId=...`, `entity=exrates` u otros definidos por el orchestator)
+- **THEN** el log del monitor contiene una línea a nivel INFO que incluye el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8
+- **AND** el mensaje es ACK-eado inmediatamente después del log
+
+#### Scenario: Mensaje con payload no-UTF-8
+- **WHEN** llega un mensaje a la suscripción `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID` cuyo payload no se puede decodificar como UTF-8 válido
+- **THEN** el handler loguea una línea INFO con el payload como representación hex (sin lanzar excepción) y hace ACK
+- **AND** el suscriptor sigue vivo
+
+### Requirement: Listener del canal request de worker-messaging (XML de parsers hacia el messaging-worker)
+
+El módulo SHALL incluir un handler registrado bajo el nombre `worker-messaging-request` cuyo `subscription-id` se lee de la variable de entorno `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`. La suscripción consume los XMLs que **cada worker-parser** publica cuando termina de parsear un chunk (una entidad por mensaje: hoy `exrates`, en el futuro `prices`, `stores`, `letters`, `commercialhierarchy`, ...). Es un tópico **único, agnóstico a entidad**: su suscripción debe estar **dedicada al monitor** (nunca la del messaging-worker productivo, para no robar mensajes ACK-eando los que corresponden al pipeline). Al recibir un mensaje SHALL registrar en el log a nivel INFO el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8. SHALL NO parsear el XML a un modelo tipado, SHALL NO correlacionar con otros canales ni discriminar por entidad.
+
+#### Scenario: Log de un XML de parser recibido
+- **WHEN** llega un mensaje a la suscripción `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID` con payload XML de una entidad (p.ej. `<exchangeRate>...</exchangeRate>`) y atributos (`x-correlation-id`, `x-file-name`, `x-module-name` u otros)
+- **THEN** el log del monitor contiene una línea a nivel INFO que incluye el `messageId`, el `publishTime`, los atributos y el payload decodificado como UTF-8
+- **AND** el mensaje es ACK-eado inmediatamente después del log
+
+#### Scenario: Mensaje con payload no-UTF-8
+- **WHEN** llega un mensaje a la suscripción `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID` cuyo payload no se puede decodificar como UTF-8 válido
+- **THEN** el handler loguea una línea INFO con el payload como representación hex (sin lanzar excepción) y hace ACK
+- **AND** el suscriptor sigue vivo
+
+#### Scenario: La suscripción NO es compartida con el messaging-worker
+- **GIVEN** la suscripción productiva del messaging-worker sobre el mismo tópico (la que consume el worker real para enviar los mensajes outbound)
+- **WHEN** se configura `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID` apuntando a esa misma suscripción
+- **THEN** se considera una configuración incorrecta: Pub/Sub repartirá los mensajes entre el monitor y el worker, y los mensajes que el monitor ACK-ee nunca llegarán al API upstream
+- **AND** la configuración correcta usa una suscripción **dedicada al monitor** sobre el mismo tópico

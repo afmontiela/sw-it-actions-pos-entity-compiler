@@ -1,4 +1,4 @@
-package org.poscompiler.monitor.events.worker.parser;
+package org.poscompiler.monitor.events.worker.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,15 +16,15 @@ import org.junit.jupiter.api.Test;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
 import org.slf4j.LoggerFactory;
 
-class ExratesParserEventHandlerTest {
+class WorkerMessagingRequestEventHandlerTest {
 
-    private final ExratesParserEventHandler handler = new ExratesParserEventHandler();
+    private final WorkerMessagingRequestEventHandler handler = new WorkerMessagingRequestEventHandler();
     private Logger handlerLogger;
     private ListAppender<ILoggingEvent> appender;
 
     @BeforeEach
     void attachAppender() {
-        handlerLogger = (Logger) LoggerFactory.getLogger(ExratesParserEventHandler.class);
+        handlerLogger = (Logger) LoggerFactory.getLogger(WorkerMessagingRequestEventHandler.class);
         appender = new ListAppender<>();
         appender.start();
         handlerLogger.addAppender(appender);
@@ -38,10 +38,12 @@ class ExratesParserEventHandlerTest {
     @Test
     void logsInfoLineWithAllFields() {
         PubSubIncomingMessage msg = new PubSubIncomingMessage(
-                "msg-exrates-1",
+                "msg-request-1",
                 Instant.parse("2026-10-12T15:30:00Z"),
-                "{\"entity\":\"exrates\",\"status\":\"OK\"}".getBytes(StandardCharsets.UTF_8),
-                Map.of("entityType", "exrates", "stage", "parsed"));
+                "<exchangeRate><fromCurrencyId>USD</fromCurrencyId></exchangeRate>".getBytes(StandardCharsets.UTF_8),
+                Map.of("x-correlation-id", "corr-1",
+                        "x-file-name", "exchangeRate-1.xml",
+                        "x-module-name", "rate-parser-worker"));
 
         handler.handle(msg);
 
@@ -49,18 +51,19 @@ class ExratesParserEventHandlerTest {
         ILoggingEvent event = appender.list.get(0);
         assertThat(event.getLevel()).isEqualTo(Level.INFO);
         String formatted = event.getFormattedMessage();
-        assertThat(formatted).startsWith("worker-parser-exrates event:");
-        assertThat(formatted).contains("messageId=msg-exrates-1");
+        assertThat(formatted).startsWith("worker-messaging-request event:");
+        assertThat(formatted).contains("messageId=msg-request-1");
         assertThat(formatted).contains("publishTime=2026-10-12T15:30:00Z");
-        assertThat(formatted).contains("entityType=exrates");
-        assertThat(formatted).contains("stage=parsed");
-        assertThat(formatted).contains("payloadUtf8={\"entity\":\"exrates\",\"status\":\"OK\"}");
+        assertThat(formatted).contains("x-correlation-id=corr-1");
+        assertThat(formatted).contains("x-file-name=exchangeRate-1.xml");
+        assertThat(formatted).contains("x-module-name=rate-parser-worker");
+        assertThat(formatted).contains("payloadUtf8=<exchangeRate><fromCurrencyId>USD</fromCurrencyId></exchangeRate>");
     }
 
     @Test
     void logsHexFallbackForNonUtf8Payload() {
         PubSubIncomingMessage msg = new PubSubIncomingMessage(
-                "msg-exrates-bin",
+                "msg-request-bin",
                 Instant.parse("2026-10-12T15:30:00Z"),
                 new byte[]{(byte) 0xC3, (byte) 0x28},
                 Map.of());

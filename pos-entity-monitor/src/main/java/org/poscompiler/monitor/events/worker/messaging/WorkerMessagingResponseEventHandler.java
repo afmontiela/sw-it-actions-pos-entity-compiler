@@ -9,9 +9,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Phase 2+ listener for the response/ACK published by the API that the worker-messaging
- * calls when sending outbound messages. Lives alongside {@link WorkerMessagingEventHandler}
- * (which observes the worker publishing) to close the request→response circuit end-to-end
- * from the monitor's perspective. Logs the raw Pub/Sub message (messageId, publishTime,
+ * calls when sending outbound messages. The request side (the XML the worker-parsers
+ * publish and the worker-messaging consumes) is observed by
+ * {@link WorkerMessagingRequestEventHandler}; this handler closes the request→response
+ * circuit from the monitor's perspective. Logs the raw Pub/Sub message (messageId, publishTime,
  * attributes, UTF-8 payload) at INFO level. Does NOT parse the payload, correlate the
  * response with the original request, or dispatch downstream logic; those concerns belong
  * to subsequent OpenSpec changes. See design D1 of the

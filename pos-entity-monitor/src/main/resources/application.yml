@@ -18,12 +18,12 @@ monitor:
       gcs-upload:
         subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}
         handler: gcsUploadEventHandler
-      worker-parser-exrates:
-        subscription-id: ${WORKER_PARSER_EXRATES_SUBSCRIPTION_ID}
-        handler: exratesParserEventHandler
-      worker-messaging:
-        subscription-id: ${WORKER_MESSAGING_SUBSCRIPTION_ID}
-        handler: workerMessagingEventHandler
+      orchestrator-exrates:
+        subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}
+        handler: exratesOrchestratorEventHandler
+      worker-messaging-request:
+        subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}
+        handler: workerMessagingRequestEventHandler
       worker-messaging-response:
         subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}
         handler: workerMessagingResponseEventHandler
