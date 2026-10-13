@@ -11,8 +11,14 @@ spring:
   cloud:
     gcp:
       project-id: ${GCP_PROJECT_ID}
+  mongodb:
+    uri: ${MONGODB_URI}
 
 monitor:
+  timestamps:
+    zones:
+      orchestrator: America/Mexico_City
+      parser-xml: UTC
   pubsub:
     listeners:
       gcs-upload:

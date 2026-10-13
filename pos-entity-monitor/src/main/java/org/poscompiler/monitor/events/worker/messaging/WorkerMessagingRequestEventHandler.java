@@ -1,5 +1,9 @@
 package org.poscompiler.monitor.events.worker.messaging;
 
+import org.poscompiler.monitor.persistence.PipelineEventWriter;
+import org.poscompiler.monitor.persistence.PipelineRunService;
+import org.poscompiler.monitor.persistence.model.PipelineEvent;
+import org.poscompiler.monitor.persistence.model.PipelineStage;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
 import org.poscompiler.monitor.pubsub.PubSubMessageHandler;
 import org.slf4j.Logger;
@@ -15,14 +19,24 @@ import org.springframework.stereotype.Component;
  * this handler is entity-agnostic. Its pair on the response side is
  * {@link WorkerMessagingResponseEventHandler}.
  *
- * <p>Logs the raw Pub/Sub message (messageId, publishTime, attributes, UTF-8 payload)
- * at INFO level. Does NOT parse the payload into a typed model, correlate, persist, or
- * expose anything via REST; those concerns belong to subsequent OpenSpec changes.
+ * <p>After logging, persists the event to {@code pipelineEvents} via
+ * {@link PipelineEventWriter} and routes it through {@link PipelineRunService}, which
+ * creates/updates the matching {@code pipelineItem} (indexed by {@code x-file-name}) and
+ * bumps the {@code counters.parsed} counter on the owning {@code pipelineRun}.
  */
 @Component("workerMessagingRequestEventHandler")
 public class WorkerMessagingRequestEventHandler implements PubSubMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerMessagingRequestEventHandler.class);
+    private static final String LISTENER = "worker-messaging-request";
+
+    private final PipelineEventWriter eventWriter;
+    private final PipelineRunService runService;
+
+    public WorkerMessagingRequestEventHandler(PipelineEventWriter eventWriter, PipelineRunService runService) {
+        this.eventWriter = eventWriter;
+        this.runService = runService;
+    }
 
     @Override
     public void handle(PubSubIncomingMessage message) {
@@ -31,5 +45,8 @@ public class WorkerMessagingRequestEventHandler implements PubSubMessageHandler 
                 message.publishTime(),
                 message.attributes(),
                 message.payloadAsUtf8());
+
+        PipelineEvent event = eventWriter.append(message, LISTENER, PipelineStage.WORKER_MESSAGING_REQUEST);
+        runService.apply(event);
     }
 }
