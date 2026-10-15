@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
 import { useGetRunsQuery } from "@/api/apiSlice";
-import { pollingOptions } from "@/api/polling";
+import { useRealtimeAwarePollingOptions } from "@/api/polling";
+import {
+  selectIsFallbackActive,
+  selectIsRealtimeConnected,
+} from "@/features/realtime/realtimeSlice";
 import { extractErrorMessage, isBadRequest } from "@/api/apiSlice";
 import type { GetRunsParams, PipelineRunResponse } from "@/api/types";
 import { Card, CardAccentBar, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -22,10 +27,19 @@ export function RunsDashboard() {
   const [filters, setFilters] = useState<GetRunsParams>({});
   const [page, setPage] = useState(0);
 
+  const pollingOpts = useRealtimeAwarePollingOptions();
   const query = useGetRunsQuery(
     { ...filters, page, pageSize: PAGE_SIZE },
-    pollingOptions(),
+    pollingOpts,
   );
+
+  const realtimeConnected = useSelector(selectIsRealtimeConnected);
+  const fallbackActive = useSelector(selectIsFallbackActive);
+  const refreshModeText = realtimeConnected
+    ? "Actualizaciones en vivo"
+    : fallbackActive
+      ? "Polling automático cada 5s"
+      : "Reconectando…";
 
   useGlobalErrorToast({
     refetch: () => void query.refetch(),
@@ -129,7 +143,8 @@ export function RunsDashboard() {
               Pipeline runs
             </h1>
             <p className="mt-2 text-sm text-white/85">
-              Trazabilidad end-to-end por correlationId. Polling automático cada 5s.
+              Trazabilidad end-to-end por correlationId.{" "}
+              <span data-testid="refresh-mode-indicator">{refreshModeText}</span>.
             </p>
           </div>
           <div className="flex flex-col items-end gap-3">

@@ -11,6 +11,19 @@ export interface StageNodeData {
   icon?: string;
   metrics: StageMetrics;
   side?: "source" | "target" | "both";
+  /**
+   * Si no es `undefined` ni vacío, se renderiza un badge "⚠ bloqueado" sobre el
+   * nodo + se override el borde a `warning`, señalando que el stage no puede
+   * funcionar correctamente mientras estas dependencias estén caídas. El estado
+   * subyacente del stage (`metrics.state`) NO se modifica — típicamente queda en
+   * `active` porque sigue esperando datos que no van a llegar, y el label
+   * natural "en progreso" complementa el badge contextual.
+   *
+   * Caso de uso: `response` depende de que Estate Manager esté UP para que
+   * lleguen los responses del messaging-worker. Si EM está DOWN, response queda
+   * en progreso indefinidamente y el badge explica por qué.
+   */
+  blockedBy?: string[];
 }
 
 /**
@@ -66,11 +79,18 @@ const handleColor = {
 
 export function StageNode({ data }: NodeProps<StageNodeData>) {
   const { metrics } = data;
-  const showPulse = metrics.state === "active";
+  const blocked = (data.blockedBy ?? []).length > 0;
+  // Pulso en activo O cuando está bloqueado por dependencia caída (urgencia).
+  const showPulse = metrics.state === "active" || blocked;
+
+  // Cuando está bloqueado, el borde warning sobreescribe el de estado — el
+  // operador necesita saber "este stage no puede terminar" antes que "fue iniciado".
+  const containerClass = blocked
+    ? "border-status-warning bg-background-raised shadow-lift-warning"
+    : stateStyles[metrics.state];
 
   return (
     <motion.div
-      // Pulse scale sólo en activo para llamar la atención al nodo "vivo".
       animate={showPulse ? { scale: [1, 1.02, 1] } : { scale: 1 }}
       transition={{
         duration: 2,
@@ -78,15 +98,42 @@ export function StageNode({ data }: NodeProps<StageNodeData>) {
         ease: "easeInOut",
       }}
       className={clsx(
-        "min-w-[220px] max-w-[240px] rounded-2xl border-2 p-4 transition-all",
-        stateStyles[metrics.state],
+        "relative min-w-[220px] max-w-[240px] rounded-2xl border-2 p-4 transition-all",
+        containerClass,
       )}
+      data-blocked={blocked ? "true" : "false"}
     >
+      {blocked && (
+        <div
+          className="absolute -top-2 -right-2 z-10 flex items-center gap-1 rounded-full border border-status-warning bg-status-warning px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-foreground-onPrimary shadow-soft"
+          title={`Dependencia externa caída: ${(data.blockedBy ?? []).join(", ")}. Este stage no puede funcionar correctamente hasta que vuelva.`}
+          data-testid="stage-blocked-badge"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3 w-3"
+          >
+            <path d="M12 9v4m0 4h.01" />
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+          </svg>
+          bloqueado
+        </div>
+      )}
+
       {data.side !== "source" && (
         <Handle
           type="target"
           position={Position.Left}
-          className={clsx("!h-3 !w-3 !border-2 !border-background-raised", handleColor[metrics.state])}
+          className={clsx(
+            "!h-3 !w-3 !border-2 !border-background-raised",
+            blocked ? "!bg-status-warning" : handleColor[metrics.state],
+          )}
         />
       )}
 

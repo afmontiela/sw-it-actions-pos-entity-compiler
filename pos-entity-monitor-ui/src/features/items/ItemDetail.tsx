@@ -17,9 +17,8 @@ import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
 
 export function ItemDetail() {
   const params = useParams<{ fileName: string }>();
-  // React Router con `/items/:fileName+` entrega el path completo (incluyendo
-  // la extensión). En caso de que el router entregue segmentos múltiples via
-  // splat, los reunimos con "/".
+  // React Router v6 permite dots dentro de `:param`, así que la extensión
+  // `.xml` llega intacta en `params.fileName`.
   const fileName = params.fileName ?? "";
 
   const query = useGetItemByFileNameQuery(fileName, { skip: !fileName });
@@ -126,11 +125,36 @@ export function ItemDetail() {
             <CardAccentBar />
             <CardTitle>XML parseado</CardTitle>
           </div>
-          {item.parsed?.publishedAt && (
-            <span className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary">
-              publishedAt {formatUtc(item.parsed.publishedAt)}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {item.parsed?.publishedAt && (
+              <span className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary">
+                publishedAt {formatUtc(item.parsed.publishedAt)}
+              </span>
+            )}
+            {/*
+              Deep-link al evento crudo que trajo este XML. Sólo visible si
+              `parsed` existe (si `null`, el item está en PARSED_PENDING y no
+              hay nada que linkear todavía). Si `parsed` existe pero su
+              `eventId` es null (legacy), el botón sale deshabilitado.
+            */}
+            {item.parsed &&
+              (item.parsed.eventId ? (
+                <Link to={`/events/${item.parsed.eventId}`}>
+                  <Button variant="ghost" size="sm">
+                    Ver XML crudo ↗
+                  </Button>
+                </Link>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled
+                  title="XML parseado sin pointer al evento (item legacy)"
+                >
+                  Ver XML crudo ↗
+                </Button>
+              ))}
+          </div>
         </CardHeader>
         <CardBody className="px-0 py-0">
           <KeyValueTable
@@ -172,12 +196,35 @@ export function ItemDetail() {
                       {formatRelative(r.publishedAt)}
                     </span>
                   </div>
-                  <span className="font-mono text-xs text-foreground-muted">
-                    acceptedCount:{" "}
-                    <span className="font-semibold text-foreground">
-                      {r.acceptedCount ?? "—"}
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-xs text-foreground-muted">
+                      acceptedCount:{" "}
+                      <span className="font-semibold text-foreground">
+                        {r.acceptedCount ?? "—"}
+                      </span>
                     </span>
-                  </span>
+                    {/*
+                      Deep-link a la response cruda. Mismo patrón que arriba:
+                      si `eventId` existe → link habilitado, si es null (legacy
+                      response) → botón ghost deshabilitado con tooltip.
+                    */}
+                    {r.eventId ? (
+                      <Link to={`/events/${r.eventId}`}>
+                        <Button variant="ghost" size="sm">
+                          Ver response cruda ↗
+                        </Button>
+                      </Link>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled
+                        title="Response sin pointer al evento (entrada legacy)"
+                      >
+                        Ver response cruda ↗
+                      </Button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

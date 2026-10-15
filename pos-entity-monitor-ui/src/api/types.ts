@@ -85,6 +85,19 @@ export interface PipelineRunSource {
   gcsMessageId: string | null;
   size: number | null;
   md5Hash: string | null;
+  /**
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
+   * que originó este `source`. `null` para runs legacy (previos a esta feature) o
+   * cuando el upload aún no ha llegado (reordering tolerado — se backfillea al
+   * recibir el upload).
+   */
+  uploadEventId: string | null;
+  /**
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento del
+   * orchestrator que creó este run. `null` para runs legacy. Se setea on-insert
+   * (en el `applyOrchestrator`) y nunca se backfillea después.
+   */
+  orchestratorEventId: string | null;
 }
 
 export interface PipelineRunChunk {
@@ -109,7 +122,13 @@ export interface PipelineRunResponse {
   source: PipelineRunSource | null;
   chunks: PipelineRunChunk[] | null;
   counters: PipelineRunCounters | null;
-  status: RunStatus;
+  /**
+   * Status del run. Documentado como non-null en el backend, pero en la práctica
+   * runs legacy (docs creados antes de que `PipelineRun.status` fuera obligatorio
+   * en el modelo Mongo) llegan con `null`. Los consumidores DEBEN manejar el caso
+   * `null` defensivamente — p.ej. `RunStatusBadge` renderiza "desconocido".
+   */
+  status: RunStatus | null;
   uploadedAt: string | null;
   dispatchedAt: string | null;
   lastEventAt: string | null;
@@ -121,12 +140,25 @@ export interface PipelineItemParsed {
   moduleName: string | null;
   publishedAt: string | null;
   data: Record<string, unknown> | null;
+  /**
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento
+   * `worker-messaging-request` cuyo XML pobló este `parsed` block. `null` para
+   * items legacy (previos a esta feature) o cuando `parsed` aún no se ha poblado
+   * (status `PARSED_PENDING`).
+   */
+  eventId: string | null;
 }
 
 export interface PipelineItemResponseEntry {
   messageId: string;
   publishedAt: string | null;
   acceptedCount: number | null;
+  /**
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento
+   * `worker-messaging-response` que produjo esta entrada. `null` para entradas
+   * legacy (previas a esta feature).
+   */
+  eventId: string | null;
 }
 
 export interface PipelineItemResponse {

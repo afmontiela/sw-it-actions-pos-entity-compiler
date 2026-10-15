@@ -7,7 +7,7 @@ import {
   useGetRunByIdQuery,
   useGetRunItemsQuery,
 } from "@/api/apiSlice";
-import { pollingOptions } from "@/api/polling";
+import { useRealtimeAwarePollingOptions } from "@/api/polling";
 import type { PipelineItemResponse } from "@/api/types";
 import { Card, CardAccentBar, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -31,9 +31,11 @@ export function RunDetail() {
   const correlationId = raw ?? "";
   const [itemsPage, setItemsPage] = useState(0);
 
+  const pollingOpts = useRealtimeAwarePollingOptions();
+
   const runQuery = useGetRunByIdQuery(correlationId, {
     skip: !correlationId,
-    ...pollingOptions(),
+    ...pollingOpts,
   });
 
   const itemsQuery = useGetRunItemsQuery(
@@ -367,6 +369,46 @@ export function RunDetail() {
                 {run.source?.md5Hash ?? "—"}
               </dd>
             </dl>
+            {/*
+              Deep-links a los 2 eventos crudos del source. Patrón:
+              - CTA ghost habilitado si el pointer existe → navega a /events/{id}.
+              - Deshabilitado + title tooltip si es null (legacy o aún no recibido).
+              El icon ↗ lo marca como link "fuera del flujo principal".
+            */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-contrast-soft pt-3">
+              {run.source?.uploadEventId ? (
+                <Link to={`/events/${run.source.uploadEventId}`}>
+                  <Button variant="ghost" size="sm">
+                    Ver payload de GCS ↗
+                  </Button>
+                </Link>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled
+                  title="Evento del upload aún no recibido o run legacy"
+                >
+                  Ver payload de GCS ↗
+                </Button>
+              )}
+              {run.source?.orchestratorEventId ? (
+                <Link to={`/events/${run.source.orchestratorEventId}`}>
+                  <Button variant="ghost" size="sm">
+                    Ver comando del orchestator ↗
+                  </Button>
+                </Link>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled
+                  title="Comando del orchestator aún no recibido o run legacy"
+                >
+                  Ver comando del orchestator ↗
+                </Button>
+              )}
+            </div>
           </CardBody>
         </Card>
 

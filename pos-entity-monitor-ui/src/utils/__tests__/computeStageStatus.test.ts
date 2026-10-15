@@ -13,6 +13,8 @@ function makeRun(overrides: Partial<PipelineRunResponse> = {}): PipelineRunRespo
       gcsMessageId: "gcs-msg-1",
       size: null,
       md5Hash: null,
+      uploadEventId: null,
+      orchestratorEventId: null,
     },
     chunks: [],
     counters: {
@@ -103,6 +105,8 @@ describe("computeStageStatus", () => {
         gcsMessageId: null,
         size: null,
         md5Hash: null,
+        uploadEventId: null,
+        orchestratorEventId: null,
       },
       status: "DISPATCHED",
       dispatchedAt: "2026-10-13T00:01:00Z",

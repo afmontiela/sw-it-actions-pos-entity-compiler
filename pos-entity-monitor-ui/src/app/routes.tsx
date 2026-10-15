@@ -7,6 +7,7 @@ import { RunsDashboard } from "@/features/runs/RunsDashboard";
 import { RunDetail } from "@/features/runs/RunDetail";
 import { ItemDetail } from "@/features/items/ItemDetail";
 import { EventsExplorer } from "@/features/events/EventsExplorer";
+import { EventDetail } from "@/features/events/EventDetail";
 import { fadeIn } from "@/theme/motion";
 
 /**
@@ -54,11 +55,14 @@ export function AppRoutes() {
           }
         />
         {/*
-         * `:fileName+` preserva el `.xml` final — sin el `+` React Router
-         * truncaría en el punto por el mismo gotcha de Spring MVC.
+         * React Router v6 permite dots dentro de un segmento `:param`, así que
+         * `items/:fileName` matchea `/items/exchangeRate-abc.xml` sin truncar.
+         * El `+` modifier NO existe en React Router v6 (era sintaxis
+         * path-to-regexp 1.x usada en v5). Si lo pones el route NO matchea y
+         * cae silenciosamente al `*` → NotFound.
          */}
         <Route
-          path="items/:fileName+"
+          path="items/:fileName"
           element={
             <AnimatePresence mode="wait">
               <RouteTransition key="item-detail">
@@ -73,6 +77,21 @@ export function AppRoutes() {
             <AnimatePresence mode="wait">
               <RouteTransition key="events">
                 <EventsExplorer />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+        {/*
+         * Detalle de un evento Pub/Sub por `_id` de Mongo (24-char hex). El
+         * eventId nunca contiene puntos — es puro hex de 24 chars — así que
+         * no requiere consideraciones extra.
+         */}
+        <Route
+          path="events/:eventId"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="event-detail">
+                <EventDetail />
               </RouteTransition>
             </AnimatePresence>
           }

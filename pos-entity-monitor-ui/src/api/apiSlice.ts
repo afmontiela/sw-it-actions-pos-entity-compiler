@@ -137,7 +137,7 @@ function cleanParams(
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Run", "RunItems", "Item", "Events"],
+  tagTypes: ["Run", "RunItems", "Item", "Events", "Event"],
   endpoints: (builder) => ({
     getRuns: builder.query<PageResponse<PipelineRunResponse>, GetRunsParams>({
       query: (params) => ({
@@ -193,6 +193,18 @@ export const apiSlice = createApi({
       }),
       providesTags: [{ type: "Events", id: "LIST" }],
     }),
+
+    /**
+     * Detalle de un evento por su `_id` de Mongo (24-char hex). Deliberadamente SIN
+     * `pollingInterval`: un `PipelineEvent` es append-only e inmutable — una vez
+     * cargado no cambia nunca. El default de RTK Query (fetch sólo on mount, cache
+     * indefinido) es correcto. El tag `Event:<id>` permite invalidación manual si
+     * en el futuro aparece un flujo que la necesite.
+     */
+    getEventById: builder.query<PipelineEventResponse, string>({
+      query: (eventId) => `/events/${encodeURIComponent(eventId)}`,
+      providesTags: (_result, _err, eventId) => [{ type: "Event", id: eventId }],
+    }),
   }),
 });
 
@@ -202,4 +214,5 @@ export const {
   useGetRunItemsQuery,
   useGetItemByFileNameQuery,
   useGetEventsQuery,
+  useGetEventByIdQuery,
 } = apiSlice;

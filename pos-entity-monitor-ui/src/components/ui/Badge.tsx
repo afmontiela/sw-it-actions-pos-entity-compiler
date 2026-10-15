@@ -48,8 +48,29 @@ export function Badge({
   );
 }
 
-/** Mapea RunStatus → kind + label legible. */
-export function RunStatusBadge({ status }: { status: RunStatus }) {
+/**
+ * Formatea un status enum (`UPPER_SNAKE_CASE`) a label human-friendly
+ * (`upper snake`). Defensivo contra `null`/`undefined`/strings vacíos — devuelve
+ * "desconocido" para que el badge nunca crashee aunque el backend mande un doc
+ * legacy sin `status` seteado (p.ej. runs previos a que ese campo fuera
+ * obligatorio en el modelo Mongo). Exportado para unit tests.
+ */
+export function formatStatusLabel(status: string | null | undefined): string {
+  if (!status) return "desconocido";
+  return status.toLowerCase().replace(/_/g, " ");
+}
+
+/**
+ * Mapea `RunStatus` → kind + label legible. Acepta `null`/`undefined` para
+ * tolerar runs legacy donde el backend no setea `status` (bug conocido con
+ * datos antiguos de Mongo); en ese caso el badge se renderiza en modo neutral
+ * con label "desconocido" en vez de crashear la vista entera.
+ */
+export function RunStatusBadge({
+  status,
+}: {
+  status: RunStatus | null | undefined;
+}) {
   const kind: RunKind =
     status === "COMPLETED"
       ? "success"
@@ -63,10 +84,15 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
               ? "danger"
               : "neutral";
 
-  return <Badge kind={kind}>{status.toLowerCase().replace("_", " ")}</Badge>;
+  return <Badge kind={kind}>{formatStatusLabel(status)}</Badge>;
 }
 
-export function ItemStatusBadge({ status }: { status: ItemStatus }) {
+/** Equivalente a `RunStatusBadge` para items; mismas garantías defensivas. */
+export function ItemStatusBadge({
+  status,
+}: {
+  status: ItemStatus | null | undefined;
+}) {
   const kind: RunKind =
     status === "ACCEPTED"
       ? "success"
@@ -78,5 +104,5 @@ export function ItemStatusBadge({ status }: { status: ItemStatus }) {
             ? "danger"
             : "neutral";
 
-  return <Badge kind={kind}>{status.toLowerCase().replace("_", " ")}</Badge>;
+  return <Badge kind={kind}>{formatStatusLabel(status)}</Badge>;
 }

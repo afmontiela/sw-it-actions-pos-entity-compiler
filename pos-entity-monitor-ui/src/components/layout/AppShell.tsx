@@ -1,12 +1,20 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { clsx } from "clsx";
 import { motion } from "framer-motion";
+import { ExternalHealthChip } from "@/components/layout/ExternalHealthChip";
+import { RealtimeStatusChip } from "@/components/layout/RealtimeStatusChip";
 import { ToastHost } from "@/components/ui/Toast";
+import { useRealtimeInvalidation } from "@/features/realtime/useRealtimeInvalidation";
 
 /**
  * Layout dashboard-friendly: sidebar violeta a la izquierda con íconos
  * redondos (patrón del dashboard de referencia) + área principal con fondo
  * claro + topbar sutil.
+ *
+ * Monta `useRealtimeInvalidation()` una vez — abre el singleton WebSocket y configura
+ * las invalidaciones de RTK Query para que las vistas se refresquen al vuelo. Ningún
+ * otro componente debe montar este hook; el singleton es idempotente pero conservamos
+ * la convención "un solo call-site" para que la invalidación tenga ownership claro.
  */
 
 type NavItem = {
@@ -69,6 +77,8 @@ function sidebarLinkClass({ isActive }: { isActive: boolean }) {
 }
 
 export function AppShell() {
+  useRealtimeInvalidation();
+
   return (
     <div className="min-h-screen flex">
       {/* Sidebar violeta — fija a la izquierda */}
@@ -113,7 +123,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Topbar: branding + descripción breve */}
+        {/* Topbar: branding + descripción breve + indicador de canal realtime */}
         <header className="sticky top-0 z-10 border-b border-border-contrast-soft bg-background/80 backdrop-blur-xl">
           <div className="flex h-16 items-center justify-between px-6 lg:px-8">
             <div className="flex flex-col leading-tight">
@@ -123,6 +133,10 @@ export function AppShell() {
               <span className="text-lg font-bold tracking-tight text-foreground">
                 Pipeline Dashboard
               </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <ExternalHealthChip />
+              <RealtimeStatusChip />
             </div>
           </div>
         </header>
