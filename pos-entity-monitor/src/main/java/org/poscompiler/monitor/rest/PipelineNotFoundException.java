@@ -23,7 +23,7 @@ public class PipelineNotFoundException extends RuntimeException {
         return new PipelineNotFoundException("PipelineItem not found: fileName=" + fileName);
     }
 
-    public static PipelineNotFoundException forEvent(String id) {
-        return new PipelineNotFoundException("PipelineEvent not found: id=" + id);
+    public static PipelineNotFoundException forEvent(String eventId) {
+        return new PipelineNotFoundException("PipelineEvent not found: eventId=" + eventId);
     }
 }

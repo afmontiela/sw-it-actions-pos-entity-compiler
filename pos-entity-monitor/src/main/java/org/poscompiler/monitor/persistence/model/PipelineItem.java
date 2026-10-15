@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
@@ -128,6 +129,16 @@ public class PipelineItem {
         private String moduleName;
         private Instant publishedAt;
         private Map<String, Object> data;
+        /**
+         * Back-reference to the {@code pipelineEvents._id} of the
+         * {@code WORKER_MESSAGING_REQUEST} event whose payload IS the raw XML of this
+         * item. Enables deep-linking the UI straight to the raw XML via a single
+         * {@code findById}. {@code null} for items created before this field existed.
+         * The whole {@code Parsed} struct is {@code null} for items in state
+         * {@code PARSED_PENDING} (response arrived first), so the pointer only exists
+         * once the parse event is in.
+         */
+        private ObjectId eventId;
 
         public Parsed() {
         }
@@ -163,6 +174,14 @@ public class PipelineItem {
         public void setData(Map<String, Object> data) {
             this.data = data;
         }
+
+        public ObjectId getEventId() {
+            return eventId;
+        }
+
+        public void setEventId(ObjectId eventId) {
+            this.eventId = eventId;
+        }
     }
 
     /**
@@ -174,6 +193,15 @@ public class PipelineItem {
         private String messageId;
         private Instant publishedAt;
         private Integer acceptedCount;
+        /**
+         * Back-reference to the {@code pipelineEvents._id} of the
+         * {@code WORKER_MESSAGING_RESPONSE} event that produced this entry. Enables
+         * deep-linking the UI straight to the raw response payload. {@code null} for
+         * response entries pushed before this field existed. The dedup predicate on
+         * {@code messageId} ensures Pub/Sub re-deliveries never insert a 2nd entry with
+         * a different {@code eventId} for the same logical response.
+         */
+        private ObjectId eventId;
 
         public Response() {
         }
@@ -200,6 +228,14 @@ public class PipelineItem {
 
         public void setAcceptedCount(Integer acceptedCount) {
             this.acceptedCount = acceptedCount;
+        }
+
+        public ObjectId getEventId() {
+            return eventId;
+        }
+
+        public void setEventId(ObjectId eventId) {
+            this.eventId = eventId;
         }
     }
 }

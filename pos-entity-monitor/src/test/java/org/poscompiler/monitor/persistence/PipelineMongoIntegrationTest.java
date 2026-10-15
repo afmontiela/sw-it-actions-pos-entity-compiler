@@ -14,9 +14,11 @@ import org.poscompiler.monitor.persistence.model.PipelineItem;
 import org.poscompiler.monitor.persistence.model.PipelineRun;
 import org.poscompiler.monitor.persistence.model.PipelineStage;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
+import org.poscompiler.monitor.ws.PipelineChangeBroadcaster;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -86,6 +88,15 @@ class PipelineMongoIntegrationTest {
     @Autowired
     MongoTemplate mongoTemplate;
 
+    /**
+     * Spy — not a mock — so the real {@link PipelineChangeBroadcaster#runUpdated} /
+     * {@code runCreated} / {@code itemUpdated} logic still runs (it's a no-op anyway when
+     * there are no registered WebSocket sessions, which this test has none of). The spy
+     * lets us verify the exact sequence of calls that an end-to-end run triggers.
+     */
+    @MockitoSpyBean
+    PipelineChangeBroadcaster broadcaster;
+
     @Test
     void fullRunOfFiveItemsReachesCompletedState() {
         String corr = "corr-happy";
@@ -111,6 +122,71 @@ class PipelineMongoIntegrationTest {
                                 .where("correlationId").is(corr)),
                 PipelineItem.class);
         assertThat(items).isEqualTo(5);
+    }
+
+    @Test
+    void broadcasterReceivesExpectedEventSequenceOnHappyPath() {
+        // Fresh correlationId per test to isolate the spy's call log.
+        String corr = "corr-broadcast";
+        String fileName = "exchangeRate-b1.xml";
+
+        // Reset the spy here (and NOT in @BeforeEach) because Spring reuses the context
+        // across @Test methods; previous scenarios would otherwise polute the counters.
+        org.mockito.Mockito.reset(broadcaster);
+
+        ingest(uploadMessage("upload-B"));
+        // No matching run yet when upload arrives (orchestrator hasn't dispatched) ⇒ 0 broadcasts.
+        org.mockito.Mockito.verifyNoInteractions(broadcaster);
+
+        ingest(orchestratorMessage("orch-B", corr, "upload-B", 1, 1));
+        // First-time INSERT of pipelineRuns ⇒ run.created.
+        org.mockito.Mockito.verify(broadcaster).runCreated(corr);
+        org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.never()).runUpdated(corr);
+
+        ingest(requestMessage("req-B", corr, fileName));
+        // Parser output: item.updated + run.updated (counter increment).
+        org.mockito.Mockito.verify(broadcaster).itemUpdated(fileName, corr);
+        org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(1)).runUpdated(corr);
+
+        ingest(responseMessage("resp-B", corr, fileName, 1));
+        // Response: another item.updated + another run.updated (counters.responded + reconcile).
+        org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(2)).itemUpdated(fileName, corr);
+        org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(2)).runUpdated(corr);
+    }
+
+    @Test
+    void broadcasterSkipsDuplicateResponseReentry() {
+        String corr = "corr-broadcast-dedup";
+        String fileName = "exchangeRate-bd1.xml";
+        org.mockito.Mockito.reset(broadcaster);
+
+        ingest(orchestratorMessage("orch-BD", corr, "upload-BD", 1, 1));
+        ingest(requestMessage("req-BD", corr, fileName));
+        ingest(responseMessage("resp-BD", corr, fileName, 1));
+        // After the first response: 1x itemUpdated (orchestrator) + 1x itemUpdated (request) + 1x itemUpdated (response)
+        // and runCreated(1x) + runUpdated(1x after request) + runUpdated(1x after response) = 2 runUpdated calls.
+        int baselineItemUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("itemUpdated"))
+                .mapToInt(inv -> 1).sum();
+        int baselineRunUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("runUpdated"))
+                .mapToInt(inv -> 1).sum();
+
+        // Re-deliver the same response messageId — Mongo-level dedup makes the push a no-op.
+        ingest(responseMessage("resp-BD", corr, fileName, 1));
+
+        int afterItemUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("itemUpdated"))
+                .mapToInt(inv -> 1).sum();
+        int afterRunUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("runUpdated"))
+                .mapToInt(inv -> 1).sum();
+        assertThat(afterItemUpdates)
+                .as("re-delivered response must NOT emit a second item.updated")
+                .isEqualTo(baselineItemUpdates);
+        assertThat(afterRunUpdates)
+                .as("re-delivered response must NOT emit a second run.updated")
+                .isEqualTo(baselineRunUpdates);
     }
 
     @Test
@@ -161,11 +237,79 @@ class PipelineMongoIntegrationTest {
         assertThat(count).isEqualTo(1);
     }
 
+    @Test
+    void eventIdPointersAreSeededOnTheHappyPath() {
+        String corr = "corr-pointers";
+        String fileName = "exchangeRate-ptr.xml";
+
+        PipelineEvent uploadEvent = ingestAndReturn(uploadMessage("upload-ptr-A"));
+        PipelineEvent orchestratorEvent = ingestAndReturn(
+                orchestratorMessage("orch-ptr-A", corr, "upload-ptr-A", 1, 1));
+        PipelineEvent requestEvent = ingestAndReturn(requestMessage("req-ptr-A", corr, fileName));
+        PipelineEvent responseEvent = ingestAndReturn(responseMessage("resp-ptr-A", corr, fileName, 1));
+
+        PipelineRun run = mongoTemplate.findById(corr, PipelineRun.class);
+        assertThat(run).isNotNull();
+        assertThat(run.getSource()).isNotNull();
+        assertThat(run.getSource().getUploadEventId())
+                .as("source.uploadEventId must match the gcs-upload event's _id")
+                .isEqualTo(uploadEvent.getId());
+        assertThat(run.getSource().getOrchestratorEventId())
+                .as("source.orchestratorEventId must match the orchestrator event's _id")
+                .isEqualTo(orchestratorEvent.getId());
+
+        PipelineItem item = mongoTemplate.findById(fileName, PipelineItem.class);
+        assertThat(item).isNotNull();
+        assertThat(item.getParsed()).isNotNull();
+        assertThat(item.getParsed().getEventId())
+                .as("parsed.eventId must match the worker-messaging-request event's _id")
+                .isEqualTo(requestEvent.getId());
+        assertThat(item.getResponses()).hasSize(1);
+        assertThat(item.getResponses().get(0).getEventId())
+                .as("responses[0].eventId must match the worker-messaging-response event's _id")
+                .isEqualTo(responseEvent.getId());
+    }
+
+    @Test
+    void lateUploadBackfillsUploadEventIdOnExistingRun() {
+        String corr = "corr-late-upload";
+
+        // Orchestrator arrives FIRST (reordering scenario). The orchestrator's own lookup
+        // via findByStageAndMessageId returns empty, so source.uploadEventId stays null.
+        PipelineEvent orchestratorEvent = ingestAndReturn(
+                orchestratorMessage("orch-late-A", corr, "upload-late-A", 1, 1));
+
+        PipelineRun afterOrchestrator = mongoTemplate.findById(corr, PipelineRun.class);
+        assertThat(afterOrchestrator).isNotNull();
+        assertThat(afterOrchestrator.getSource().getOrchestratorEventId())
+                .isEqualTo(orchestratorEvent.getId());
+        assertThat(afterOrchestrator.getSource().getUploadEventId())
+                .as("source.uploadEventId must be null until the upload event arrives")
+                .isNull();
+
+        // Upload arrives AFTER the orchestrator. applyGcsUpload now backfills the pointer
+        // via updateFirst matching on source.gcsMessageId + source.uploadEventId == null.
+        PipelineEvent uploadEvent = ingestAndReturn(uploadMessage("upload-late-A"));
+
+        PipelineRun afterUpload = mongoTemplate.findById(corr, PipelineRun.class);
+        assertThat(afterUpload.getSource().getUploadEventId())
+                .as("late upload must backfill source.uploadEventId on the pre-existing run")
+                .isEqualTo(uploadEvent.getId());
+        assertThat(afterUpload.getSource().getOrchestratorEventId())
+                .as("orchestrator pointer must remain unchanged")
+                .isEqualTo(orchestratorEvent.getId());
+    }
+
     // --- helpers --------------------------------------------------------------------
 
     private void ingest(IngestEnvelope env) {
+        ingestAndReturn(env);
+    }
+
+    private PipelineEvent ingestAndReturn(IngestEnvelope env) {
         PipelineEvent event = writer.append(env.message, env.listener, env.stage);
         runService.apply(event);
+        return event;
     }
 
     private IngestEnvelope uploadMessage(String messageId) {

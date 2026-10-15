@@ -33,7 +33,8 @@ public final class PipelineItemMapper {
                 parsed.getMessageId(),
                 parsed.getModuleName(),
                 parsed.getPublishedAt(),
-                parsed.getData());
+                parsed.getData(),
+                parsed.getEventId() == null ? null : parsed.getEventId().toHexString());
     }
 
     private static List<PipelineItemResponse.Response> toResponses(List<PipelineItem.Response> responses) {
@@ -44,7 +45,8 @@ public final class PipelineItemMapper {
                 .map(r -> new PipelineItemResponse.Response(
                         r.getMessageId(),
                         r.getPublishedAt(),
-                        r.getAcceptedCount()))
+                        r.getAcceptedCount(),
+                        r.getEventId() == null ? null : r.getEventId().toHexString()))
                 .toList();
     }
 }

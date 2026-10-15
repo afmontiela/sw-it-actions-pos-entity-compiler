@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.poscompiler.monitor.persistence.PipelineItemRepository;
@@ -134,6 +135,46 @@ class PipelineRunsControllerTest {
         assertEquals(400, response.statusCode());
         assertTrue(response.body().contains("\"error\":\"BAD_REQUEST\""), response.body());
         assertTrue(response.body().contains("Invalid run status"), response.body());
+    }
+
+    @Test
+    void runDetailExposesPointerEventIdsInSource() throws Exception {
+        ObjectId uploadId = new ObjectId();
+        ObjectId orchId = new ObjectId();
+        PipelineRun run = sampleRun("abc-123");
+        PipelineRun.Source source = new PipelineRun.Source();
+        source.setBucket("my-bucket");
+        source.setObjectId("exrates/2026/10/13/file.dat");
+        source.setGcsMessageId("gcs-msg-1");
+        source.setUploadEventId(uploadId);
+        source.setOrchestratorEventId(orchId);
+        run.setSource(source);
+        when(runRepository.findById("abc-123")).thenReturn(Optional.of(run));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-123");
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"uploadEventId\":\"" + uploadId.toHexString() + "\""), body);
+        assertTrue(body.contains("\"orchestratorEventId\":\"" + orchId.toHexString() + "\""), body);
+    }
+
+    @Test
+    void runDetailExposesNullPointerEventIdsForLegacyDocuments() throws Exception {
+        PipelineRun run = sampleRun("abc-legacy");
+        PipelineRun.Source source = new PipelineRun.Source();
+        source.setBucket("my-bucket");
+        source.setObjectId("exrates/legacy.dat");
+        // uploadEventId / orchestratorEventId deliberately left null
+        run.setSource(source);
+        when(runRepository.findById("abc-legacy")).thenReturn(Optional.of(run));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-legacy");
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"uploadEventId\":null"), body);
+        assertTrue(body.contains("\"orchestratorEventId\":null"), body);
     }
 
     @Test

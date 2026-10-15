@@ -3,6 +3,7 @@ package org.poscompiler.monitor.rest;
 import java.time.Instant;
 import java.util.List;
 
+import org.bson.types.ObjectId;
 import org.poscompiler.monitor.persistence.PipelineEventRepository;
 import org.poscompiler.monitor.persistence.model.PipelineEvent;
 import org.poscompiler.monitor.persistence.model.PipelineStage;
@@ -14,6 +15,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,7 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/pipeline/events")
 public class PipelineEventsController {
 
-    @SuppressWarnings("unused") // retained for future equality lookups by messageId / listener
     private final PipelineEventRepository repository;
     private final MongoTemplate mongoTemplate;
     private final PipelineRestProperties properties;
@@ -45,6 +46,28 @@ public class PipelineEventsController {
         this.repository = repository;
         this.mongoTemplate = mongoTemplate;
         this.properties = properties;
+    }
+
+    /**
+     * Fetch a single event by its Mongo {@code _id}. The {@code eventId} is validated as
+     * an {@link ObjectId} hex string before the lookup so malformed input returns
+     * {@code 400} (via {@link GlobalExceptionHandler}'s {@link IllegalArgumentException}
+     * mapping) rather than a 500 from the driver. A well-formed but missing id maps to
+     * {@code 404} via {@link PipelineNotFoundException#forEvent(String)}.
+     *
+     * <p>Deliberately mirrors the shape of {@code GET /api/pipeline/items/{fileName}} and
+     * {@code GET /api/pipeline/runs/{correlationId}}: a single detail endpoint keyed by
+     * the natural id of the collection, no envelope, no paging.
+     */
+    @GetMapping("/{eventId}")
+    public PipelineEventResponse detail(@PathVariable String eventId) {
+        if (!ObjectId.isValid(eventId)) {
+            throw new IllegalArgumentException(
+                    "Invalid eventId: '" + eventId + "'. Expected a 24-character hex string.");
+        }
+        return repository.findById(new ObjectId(eventId))
+                .map(PipelineEventMapper::toResponse)
+                .orElseThrow(() -> PipelineNotFoundException.forEvent(eventId));
     }
 
     @GetMapping("")

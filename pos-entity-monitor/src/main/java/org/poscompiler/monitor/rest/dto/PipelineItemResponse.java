@@ -18,16 +18,30 @@ public record PipelineItemResponse(
         String status,
         Instant updatedAt) {
 
+    /**
+     * {@link #eventId} is the 24-char hex representation of the {@code pipelineEvents._id}
+     * of the parser-request event (stage {@code WORKER_MESSAGING_REQUEST}) whose XML
+     * populated this {@code parsed} block. May be {@code null} for legacy items written
+     * before the pointer field existed.
+     */
     public record Parsed(
             String messageId,
             String moduleName,
             Instant publishedAt,
-            Map<String, Object> data) {
+            Map<String, Object> data,
+            String eventId) {
     }
 
+    /**
+     * {@link #eventId} is the 24-char hex representation of the {@code pipelineEvents._id}
+     * of the response event (stage {@code WORKER_MESSAGING_RESPONSE}) that produced this
+     * array entry. May be {@code null} for legacy entries written before the pointer field
+     * existed.
+     */
     public record Response(
             String messageId,
             Instant publishedAt,
-            Integer acceptedCount) {
+            Integer acceptedCount,
+            String eventId) {
     }
 }

@@ -42,7 +42,9 @@ public final class PipelineRunMapper {
                 source.getGeneration(),
                 source.getGcsMessageId(),
                 source.getSize(),
-                source.getMd5Hash());
+                source.getMd5Hash(),
+                source.getUploadEventId() == null ? null : source.getUploadEventId().toHexString(),
+                source.getOrchestratorEventId() == null ? null : source.getOrchestratorEventId().toHexString());
     }
 
     private static List<PipelineRunResponse.Chunk> toChunks(List<PipelineRun.Chunk> chunks) {

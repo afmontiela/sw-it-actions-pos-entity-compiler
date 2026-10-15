@@ -22,13 +22,22 @@ public record PipelineRunResponse(
         Instant lastEventAt,
         Instant completedAt) {
 
+    /**
+     * {@link #uploadEventId} and {@link #orchestratorEventId} are 24-char hex strings
+     * (ObjectId → hex) pointing back to the {@code pipelineEvents._id} of the GCS-upload
+     * and orchestrator events that fed this run's {@code source}. Either may be {@code null}
+     * for legacy documents written before the pointer fields existed, or when the matching
+     * event has not yet arrived (reordering tolerated).
+     */
     public record Source(
             String bucket,
             String objectId,
             String generation,
             String gcsMessageId,
             Long size,
-            String md5Hash) {
+            String md5Hash,
+            String uploadEventId,
+            String orchestratorEventId) {
     }
 
     public record Chunk(

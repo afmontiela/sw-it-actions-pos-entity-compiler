@@ -59,6 +59,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-worker-messaging-response",
                 "MONGODB_URI=mongodb://localhost:27017/test",
                 "monitor.persistence.initialize-indexes=false",
+                // Belt-and-suspenders: application.yml already defaults MONITOR_WS_ENABLED to
+                // true via ${MONITOR_WS_ENABLED:true}, so the context would resolve without
+                // this line. Keeping it explicit guards against regression if someone ever
+                // removes the YAML default — the test will then still boot and we see failures
+                // from behavior, not from placeholder resolution.
+                "MONITOR_WS_ENABLED=true",
                 "spring.autoconfigure.exclude="
                         + "com.google.cloud.spring.autoconfigure.pubsub.GcpPubSubAutoConfiguration,"
                         + "com.google.cloud.spring.autoconfigure.core.GcpContextAutoConfiguration"

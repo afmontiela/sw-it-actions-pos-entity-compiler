@@ -10,8 +10,10 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.poscompiler.monitor.persistence.PipelineItemRepository;
@@ -85,5 +87,80 @@ class PipelineItemsControllerTest {
 
         assertEquals(404, response.statusCode());
         assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
+    }
+
+    @Test
+    void itemDetailExposesPointerEventIdsOnParsedAndResponses() throws Exception {
+        String fileName = "exchangeRate-pointer.xml";
+        ObjectId parsedEventId = new ObjectId();
+        ObjectId responseEventId = new ObjectId();
+
+        PipelineItem item = new PipelineItem();
+        item.setFileName(fileName);
+        item.setCorrelationId("cid-ptr");
+        item.setEntity("exrates");
+        item.setStatus(PipelineItem.Status.ACCEPTED);
+        item.setResponseCount(1);
+        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
+
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed();
+        parsed.setMessageId("parse-msg-1");
+        parsed.setPublishedAt(Instant.parse("2026-10-13T10:04:00Z"));
+        parsed.setEventId(parsedEventId);
+        item.setParsed(parsed);
+
+        PipelineItem.Response resp = new PipelineItem.Response();
+        resp.setMessageId("resp-msg-1");
+        resp.setPublishedAt(Instant.parse("2026-10-13T10:05:00Z"));
+        resp.setAcceptedCount(1);
+        resp.setEventId(responseEventId);
+        item.setResponses(List.of(resp));
+
+        when(itemRepository.findById(fileName)).thenReturn(Optional.of(item));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName);
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"eventId\":\"" + parsedEventId.toHexString() + "\""), body);
+        assertTrue(body.contains("\"eventId\":\"" + responseEventId.toHexString() + "\""), body);
+    }
+
+    @Test
+    void itemDetailExposesNullPointerEventIdsForLegacyItem() throws Exception {
+        String fileName = "exchangeRate-legacy.xml";
+        PipelineItem item = new PipelineItem();
+        item.setFileName(fileName);
+        item.setCorrelationId("cid-legacy");
+        item.setEntity("exrates");
+        item.setStatus(PipelineItem.Status.ACCEPTED);
+        item.setResponseCount(1);
+        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
+
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed();
+        parsed.setMessageId("parse-msg-legacy");
+        parsed.setPublishedAt(Instant.parse("2026-10-13T10:04:00Z"));
+        // eventId deliberately left null (legacy)
+        item.setParsed(parsed);
+
+        PipelineItem.Response resp = new PipelineItem.Response();
+        resp.setMessageId("resp-msg-legacy");
+        resp.setPublishedAt(Instant.parse("2026-10-13T10:05:00Z"));
+        resp.setAcceptedCount(1);
+        // eventId deliberately left null (legacy)
+        item.setResponses(List.of(resp));
+
+        when(itemRepository.findById(fileName)).thenReturn(Optional.of(item));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName);
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        // Both the parsed.eventId and the single response's eventId are serialized as null,
+        // producing the sequence `"eventId":null` twice.
+        int firstIdx = body.indexOf("\"eventId\":null");
+        int secondIdx = body.indexOf("\"eventId\":null", firstIdx + 1);
+        assertTrue(firstIdx >= 0 && secondIdx > firstIdx,
+                "Expected two null eventId occurrences (parsed + response), got: " + body);
     }
 }

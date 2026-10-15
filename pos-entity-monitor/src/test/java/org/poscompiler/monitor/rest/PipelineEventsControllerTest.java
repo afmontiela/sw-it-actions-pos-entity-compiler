@@ -13,10 +13,12 @@ import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.poscompiler.monitor.persistence.PipelineEventRepository;
 import org.poscompiler.monitor.persistence.model.PipelineEvent;
 import org.poscompiler.monitor.persistence.model.PipelineStage;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,9 +60,12 @@ class PipelineEventsControllerTest {
     @Autowired
     private MongoTemplate mongoTemplate;
 
+    @Autowired
+    private PipelineEventRepository eventRepository;
+
     @BeforeEach
     void resetMocks() {
-        reset(mongoTemplate);
+        reset(mongoTemplate, eventRepository);
     }
 
     @Test
@@ -94,6 +99,45 @@ class PipelineEventsControllerTest {
 
         assertEquals(400, response.statusCode());
         assertTrue(response.body().contains("Invalid stage"), response.body());
+    }
+
+    @Test
+    void detailReturnsEventByObjectIdHex() throws Exception {
+        PipelineEvent event = sampleEvent("cid-7");
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/events/" + event.getId().toHexString());
+
+        assertEquals(200, response.statusCode());
+        // The event's own id field is serialized as "id" (24-char hex) by PipelineEventResponse,
+        // consistent with the already-shipped list endpoint. "eventId" is reserved for
+        // pointer fields on OTHER documents (pipelineRuns.source.*, pipelineItems.parsed/responses[*]).
+        assertTrue(response.body().contains("\"id\":\"" + event.getId().toHexString() + "\""),
+                response.body());
+        assertTrue(response.body().contains("\"correlationId\":\"cid-7\""), response.body());
+        assertTrue(response.body().contains("\"stage\":\"ORCHESTRATOR\""), response.body());
+        assertTrue(response.body().contains("\"payloadRaw\":\"{\\\"ok\\\":true}\""), response.body());
+    }
+
+    @Test
+    void detailReturns400ForMalformedEventId() throws Exception {
+        HttpResponse<String> response = get(port, "/api/pipeline/events/not-a-hex-id");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"BAD_REQUEST\""), response.body());
+        assertTrue(response.body().contains("Invalid eventId"), response.body());
+    }
+
+    @Test
+    void detailReturns404ForMissingEventId() throws Exception {
+        ObjectId missing = new ObjectId();
+        when(eventRepository.findById(missing)).thenReturn(Optional.empty());
+
+        HttpResponse<String> response = get(port, "/api/pipeline/events/" + missing.toHexString());
+
+        assertEquals(404, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
+        assertTrue(response.body().contains("eventId=" + missing.toHexString()), response.body());
     }
 
     private static PipelineEvent sampleEvent(String correlationId) {

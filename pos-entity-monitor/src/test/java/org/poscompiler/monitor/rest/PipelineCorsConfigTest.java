@@ -16,6 +16,12 @@ import org.springframework.context.annotation.Import;
  * ever added to {@code /api/pipeline/**}. The "CORS ON" counterpart lives in
  * {@link PipelineCorsEnabledConfigTest} because {@code @SpringBootTest} property overrides
  * can't be reconfigured between tests within the same class.
+ *
+ * <p>Design note (shared allow-list): the same {@code monitor.api.cors-origins} list ALSO
+ * governs the {@code Origin} check at the WebSocket handshake (see
+ * {@code PipelineWebSocketOriginInterceptor}). Keeping a single operator-managed env var
+ * for both REST CORS and WS Origin validation is the design D6 decision — if the empty
+ * default here changes, flip the WS Origin check to match in the same commit.
  */
 @SpringBootTest(webEnvironment = RANDOM_PORT, properties = {
         "GCP_PROJECT_ID=test-project",

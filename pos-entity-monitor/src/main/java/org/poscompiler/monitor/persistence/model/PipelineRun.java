@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
@@ -144,6 +145,24 @@ public class PipelineRun {
         private String gcsMessageId;
         private Long size;
         private String md5Hash;
+        /**
+         * Back-reference to the {@code pipelineEvents._id} of the {@code GCS_UPLOAD}
+         * event that originated this run. Enables deep-linking the UI straight to the
+         * raw upload payload via a single {@code findById} on {@code pipelineEvents},
+         * without having to query by {@code (listener, messageId)}. {@code null} for
+         * documents created before this field existed, or during the window where the
+         * orchestrator event has arrived but the matching upload has not (reordering).
+         */
+        private ObjectId uploadEventId;
+        /**
+         * Back-reference to the {@code pipelineEvents._id} of the {@code ORCHESTRATOR}
+         * event that dispatched this run. Same contract as {@link #uploadEventId}:
+         * seeded on the first non-reentry delivery and left {@code null} for legacy
+         * documents. Deterministic across Pub/Sub re-deliveries because
+         * {@code PipelineEventWriter} dedupes by {@code (listener, messageId)} —
+         * subsequent attempts resolve to the same {@code ObjectId}.
+         */
+        private ObjectId orchestratorEventId;
 
         public Source() {
         }
@@ -194,6 +213,22 @@ public class PipelineRun {
 
         public void setMd5Hash(String md5Hash) {
             this.md5Hash = md5Hash;
+        }
+
+        public ObjectId getUploadEventId() {
+            return uploadEventId;
+        }
+
+        public void setUploadEventId(ObjectId uploadEventId) {
+            this.uploadEventId = uploadEventId;
+        }
+
+        public ObjectId getOrchestratorEventId() {
+            return orchestratorEventId;
+        }
+
+        public void setOrchestratorEventId(ObjectId orchestratorEventId) {
+            this.orchestratorEventId = orchestratorEventId;
         }
     }
 

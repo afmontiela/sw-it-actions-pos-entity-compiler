@@ -15,6 +15,7 @@ import org.poscompiler.monitor.persistence.model.PipelineEvent;
 import org.poscompiler.monitor.persistence.model.PipelineItem;
 import org.poscompiler.monitor.persistence.model.PipelineRun;
 import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.ws.PipelineChangeBroadcaster;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -23,6 +24,8 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+
+import com.mongodb.client.result.UpdateResult;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -64,11 +67,15 @@ public class PipelineRunService {
 
     private final MongoTemplate mongoTemplate;
     private final PipelineEventRepository eventRepository;
+    private final PipelineChangeBroadcaster broadcaster;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public PipelineRunService(MongoTemplate mongoTemplate, PipelineEventRepository eventRepository) {
+    public PipelineRunService(MongoTemplate mongoTemplate,
+                              PipelineEventRepository eventRepository,
+                              PipelineChangeBroadcaster broadcaster) {
         this.mongoTemplate = mongoTemplate;
         this.eventRepository = eventRepository;
+        this.broadcaster = broadcaster;
     }
 
     /**
@@ -104,6 +111,29 @@ public class PipelineRunService {
     void applyGcsUpload(PipelineEvent event) {
         log.debug("applyGcsUpload: messageId={} (no run update, waiting for orchestrator)",
                 event.getMessageId());
+        // Backfill the back-reference pointer on any pre-existing run whose orchestrator
+        // event already arrived and recorded this upload's messageId in
+        // source.gcsMessageId. The `source.uploadEventId == null` predicate makes the
+        // write idempotent: happy path (orchestrator came AFTER this upload) is a no-op
+        // because the orchestrator's own lookup already set the pointer; reordering
+        // (orchestrator came BEFORE this upload) is the case this backfill exists for.
+        //
+        // Use findAndModify instead of updateFirst so we recover the matched document's
+        // _id (= correlationId) to feed the broadcaster. Returning NEW is cheaper than a
+        // second findById, and `returnNew(false)` returns null when nothing matched —
+        // perfect sentinel for "no broadcast needed".
+        PipelineRun matched = mongoTemplate.findAndModify(
+                Query.query(Criteria
+                        .where("source.gcsMessageId").is(event.getMessageId())
+                        .and("source.uploadEventId").is(null)),
+                new Update().set("source.uploadEventId", event.getId()),
+                FindAndModifyOptions.options().returnNew(true),
+                PipelineRun.class);
+        if (matched != null) {
+            // The run existed and we backfilled a field on it ⇒ realtime observers of
+            // this run should refetch to pick up source.uploadEventId.
+            broadcaster.runUpdated(matched.getCorrelationId());
+        }
     }
 
     // -- Orchestrator -------------------------------------------------------------------
@@ -133,6 +163,7 @@ public class PipelineRunService {
         source.setObjectId(objectId);
         source.setGeneration(generation);
         source.setGcsMessageId(gcsMessageId);
+        source.setOrchestratorEventId(event.getId());
 
         Instant uploadedAt = event.getPublishTime();
         if (gcsMessageId != null) {
@@ -141,6 +172,7 @@ public class PipelineRunService {
             if (uploadEvent.isPresent()) {
                 PipelineEvent upload = uploadEvent.get();
                 uploadedAt = upload.getPublishTime();
+                source.setUploadEventId(upload.getId());
                 JsonNode uploadJson = tryParseJson(upload.getPayloadRaw());
                 if (uploadJson != null) {
                     JsonNode sizeNode = uploadJson.get("size");
@@ -175,7 +207,16 @@ public class PipelineRunService {
                 .addToSet("chunks", chunk)
                 .inc("counters.expectedItems", expectedForChunk);
 
-        mongoTemplate.upsert(query, update, PipelineRun.class);
+        UpdateResult result = mongoTemplate.upsert(query, update, PipelineRun.class);
+        // `getUpsertedId()` is non-null iff Mongo had to INSERT a new document; otherwise
+        // the write modified the existing one. The frontend uses this distinction to also
+        // invalidate the runs LIST cache on `run.created` (new row appears in the dashboard
+        // table) vs. only the specific run on `run.updated`.
+        if (result.getUpsertedId() != null) {
+            broadcaster.runCreated(correlationId);
+        } else {
+            broadcaster.runUpdated(correlationId);
+        }
     }
 
     private PipelineRun.Chunk chunkFromPayload(PipelineEvent event) {
@@ -226,6 +267,7 @@ public class PipelineRunService {
         parsed.setModuleName(event.getModuleName());
         parsed.setPublishedAt(event.getPublishTime());
         parsed.setData(parsedXml.data);
+        parsed.setEventId(event.getId());
 
         // Look up current status to decide the transition.
         PipelineItem existing = mongoTemplate.findById(fileName, PipelineItem.class);
@@ -245,9 +287,17 @@ public class PipelineRunService {
                 .set("status", nextStatus)
                 .set("updatedAt", event.getPublishTime());
         mongoTemplate.upsert(itemQuery, itemUpdate, PipelineItem.class);
+        // Mongo write succeeded ⇒ safe to notify observers. Note the broadcast is AFTER
+        // the write (D3 of design): if the write had thrown, we'd never reach this line,
+        // the handler NACKs, Pub/Sub re-delivers, and the dedup in PipelineEventWriter
+        // prevents a double broadcast.
+        broadcaster.itemUpdated(fileName, correlationId);
 
         if (correlationId != null) {
             incrementRunCounter(correlationId, "counters.parsed", 1, event.getPublishTime());
+            // The counter increment touched the run document; emit run.updated so
+            // dashboards/subscribers refetch the counters block.
+            broadcaster.runUpdated(correlationId);
         }
     }
 
@@ -327,6 +377,7 @@ public class PipelineRunService {
         response.setMessageId(event.getMessageId());
         response.setPublishedAt(event.getPublishTime());
         response.setAcceptedCount(acceptedCount);
+        response.setEventId(event.getId());
 
         // Dedup: only add if no entry with this messageId exists yet.
         // Note: $setOnInsert must NOT name the same path as $inc or $push (Mongo error 40).
@@ -340,7 +391,7 @@ public class PipelineRunService {
                 .inc("responseCount", 1)
                 .set("correlationId", correlationId)
                 .set("updatedAt", event.getPublishTime());
-        mongoTemplate.upsert(dedupQuery, addResponse, PipelineItem.class);
+        UpdateResult pushResult = mongoTemplate.upsert(dedupQuery, addResponse, PipelineItem.class);
 
         // Status transition based on current state (post-insert).
         PipelineItem item = mongoTemplate.findById(fileName, PipelineItem.class);
@@ -359,12 +410,27 @@ public class PipelineRunService {
                     PipelineItem.class);
         }
 
-        if (correlationId != null) {
+        // Only broadcast when the response was NOT a dedup — i.e. the item document was
+        // either inserted or had its responses[] actually mutated. A Pub/Sub re-delivery
+        // of the same messageId makes `dedupQuery` miss the existing doc, so
+        // getModifiedCount()==0 and getUpsertedId()==null; skipping the broadcast there
+        // keeps the UI from refetching after a reentry that produced zero state change.
+        boolean responseActuallyAdded =
+                pushResult.getUpsertedId() != null || pushResult.getModifiedCount() > 0;
+        if (responseActuallyAdded) {
+            broadcaster.itemUpdated(fileName, correlationId);
+        }
+
+        if (correlationId != null && responseActuallyAdded) {
             incrementRunCounter(correlationId, "counters.responded", 1, event.getPublishTime());
             if (acceptedCount > 0) {
                 incrementRunCounter(correlationId, "counters.accepted", acceptedCount, null);
             }
             reconcileRunStatus(correlationId, event.getPublishTime());
+            // One run.updated for the whole response — the counters + status reconcile
+            // writes above all touched the same aggregate. Observers do a single refetch
+            // of /runs/{cid} and see the final state.
+            broadcaster.runUpdated(correlationId);
         }
     }
 
