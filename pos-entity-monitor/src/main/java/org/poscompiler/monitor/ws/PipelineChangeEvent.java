@@ -81,7 +81,8 @@ public record PipelineChangeEvent(
     /**
      * Which broadcaster topic this event belongs to. {@code run.*} ⇒ {@link #TOPIC_RUNS},
      * {@code item.*} ⇒ {@link #TOPIC_ITEMS}. Used by
-     * {@link PipelineChangeBroadcaster} to pick the fan-out set.
+     * {@link org.poscompiler.monitor.infra.websocket.PipelineChangeBroadcasterAdapter}
+     * to pick the fan-out set.
      */
     public String topic() {
         if (type == null) {

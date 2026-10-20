@@ -3,19 +3,18 @@ package org.poscompiler.monitor.rest;
 import java.time.Instant;
 import java.util.List;
 
-import org.poscompiler.monitor.persistence.PipelineItemRepository;
-import org.poscompiler.monitor.persistence.PipelineRunRepository;
-import org.poscompiler.monitor.persistence.model.PipelineItem;
-import org.poscompiler.monitor.persistence.model.PipelineRun;
+import org.poscompiler.monitor.core.model.PipelineItemStatus;
+import org.poscompiler.monitor.core.model.PipelineRunStatus;
+import org.poscompiler.monitor.core.port.in.ItemListCriteria;
+import org.poscompiler.monitor.core.port.in.PageOf;
+import org.poscompiler.monitor.core.port.in.QueryPipelineRunUseCase;
+import org.poscompiler.monitor.core.port.in.RunListCriteria;
+import org.poscompiler.monitor.core.service.PipelineRunNotFoundException;
 import org.poscompiler.monitor.rest.dto.PageResponse;
 import org.poscompiler.monitor.rest.dto.PipelineItemResponse;
 import org.poscompiler.monitor.rest.dto.PipelineRunResponse;
 import org.poscompiler.monitor.rest.mapper.PipelineItemMapper;
 import org.poscompiler.monitor.rest.mapper.PipelineRunMapper;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,28 +30,35 @@ import org.springframework.web.bind.annotation.RestController;
  *       to that run (paginated, with optional {@code status} filter)</li>
  * </ul>
  *
- * <p>Dynamic filter composition goes through {@link MongoTemplate} (not derived
- * {@code findByXxx} methods on the repository): combining 4 optional filters
- * ({@code status}, {@code entity}, {@code from}, {@code to}) via derived names would need
- * 16 method variants, so the controller builds the {@link Query} on the fly with
- * {@link Criteria}. The repository is still used for the typed {@code findById} lookup.
+ * <p>Fase 6 of the hexagonal refactor re-cables this controller onto the inbound port
+ * {@link QueryPipelineRunUseCase}: zero {@link org.springframework.data.mongodb.core.MongoTemplate},
+ * zero {@code Criteria}/{@code Query} composition, zero import of
+ * {@code org.poscompiler.monitor.persistence.*}. The query DSL now lives in
+ * {@code infra.mongo.MongoPipelineRunRepositoryAdapter.findRuns} and
+ * {@code MongoPipelineItemRepositoryAdapter.findItemsByRun}; this controller is just an
+ * HTTP ↔ use-case translator.
+ *
+ * <p>Byte-exact preservation of pre-Fase-6 contract:
+ * <ul>
+ *   <li>{@code pageSize} clamping lives here (design D4) via
+ *       {@link PipelineRestProperties#resolvePageSize(Integer)}.</li>
+ *   <li>Enum parsing (String → {@link PipelineRunStatus} / {@link PipelineItemStatus})
+ *       lives here with the same error message formats pinned by
+ *       {@code PipelineRunsControllerTest} (design D2).</li>
+ *   <li>{@code PipelineRunNotFoundException} from the application service is translated to
+ *       {@code 404} via {@code PipelineNotFoundException.forRun(cid)}.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/pipeline/runs")
 public class PipelineRunsController {
 
-    private final PipelineRunRepository runRepository;
-    private final PipelineItemRepository itemRepository;
-    private final MongoTemplate mongoTemplate;
+    private final QueryPipelineRunUseCase useCase;
     private final PipelineRestProperties properties;
 
-    public PipelineRunsController(PipelineRunRepository runRepository,
-                                  PipelineItemRepository itemRepository,
-                                  MongoTemplate mongoTemplate,
+    public PipelineRunsController(QueryPipelineRunUseCase useCase,
                                   PipelineRestProperties properties) {
-        this.runRepository = runRepository;
-        this.itemRepository = itemRepository;
-        this.mongoTemplate = mongoTemplate;
+        this.useCase = useCase;
         this.properties = properties;
     }
 
@@ -67,41 +73,23 @@ public class PipelineRunsController {
 
         int resolvedPage = resolvePage(page);
         int resolvedPageSize = properties.resolvePageSize(pageSize);
+        PipelineRunStatus parsedStatus = parseRunStatus(status);
 
-        Query query = new Query();
-        if (status != null && !status.isBlank()) {
-            query.addCriteria(Criteria.where("status").is(parseRunStatus(status)));
-        }
-        if (entity != null && !entity.isBlank()) {
-            query.addCriteria(Criteria.where("entity").is(entity));
-        }
-        if (from != null || to != null) {
-            Criteria range = Criteria.where("lastEventAt");
-            if (from != null) {
-                range = range.gte(from);
-            }
-            if (to != null) {
-                range = range.lte(to);
-            }
-            query.addCriteria(range);
-        }
+        RunListCriteria criteria = new RunListCriteria(
+                parsedStatus, entity, from, to, resolvedPage, resolvedPageSize);
 
-        long total = mongoTemplate.count(query, PipelineRun.class);
+        PageOf<org.poscompiler.monitor.core.model.PipelineRun> result = useCase.list(criteria);
 
-        query.with(Sort.by(Sort.Direction.DESC, "lastEventAt"))
-                .skip((long) resolvedPage * resolvedPageSize)
-                .limit(resolvedPageSize);
-
-        List<PipelineRunResponse> items = mongoTemplate.find(query, PipelineRun.class).stream()
+        List<PipelineRunResponse> items = result.items().stream()
                 .map(PipelineRunMapper::toResponse)
                 .toList();
 
-        return PageResponse.of(items, total, resolvedPage, resolvedPageSize);
+        return PageResponse.of(items, result.totalCount(), result.page(), result.pageSize());
     }
 
     @GetMapping("/{correlationId}")
     public PipelineRunResponse detail(@PathVariable String correlationId) {
-        return runRepository.findById(correlationId)
+        return useCase.findById(correlationId)
                 .map(PipelineRunMapper::toResponse)
                 .orElseThrow(() -> PipelineNotFoundException.forRun(correlationId));
     }
@@ -113,29 +101,24 @@ public class PipelineRunsController {
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize) {
 
-        if (runRepository.findById(correlationId).isEmpty()) {
-            throw PipelineNotFoundException.forRun(correlationId);
-        }
-
         int resolvedPage = resolvePage(page);
         int resolvedPageSize = properties.resolvePageSize(pageSize);
+        PipelineItemStatus parsedStatus = parseItemStatus(status);
 
-        Query query = new Query(Criteria.where("correlationId").is(correlationId));
-        if (status != null && !status.isBlank()) {
-            query.addCriteria(Criteria.where("status").is(parseItemStatus(status)));
+        ItemListCriteria criteria = new ItemListCriteria(parsedStatus, resolvedPage, resolvedPageSize);
+
+        PageOf<org.poscompiler.monitor.core.model.PipelineItem> result;
+        try {
+            result = useCase.listItemsOfRun(correlationId, criteria);
+        } catch (PipelineRunNotFoundException ex) {
+            throw PipelineNotFoundException.forRun(ex.correlationId());
         }
 
-        long total = mongoTemplate.count(query, PipelineItem.class);
-
-        query.with(Sort.by(Sort.Direction.ASC, "fileName"))
-                .skip((long) resolvedPage * resolvedPageSize)
-                .limit(resolvedPageSize);
-
-        List<PipelineItemResponse> items = mongoTemplate.find(query, PipelineItem.class).stream()
+        List<PipelineItemResponse> items = result.items().stream()
                 .map(PipelineItemMapper::toResponse)
                 .toList();
 
-        return PageResponse.of(items, total, resolvedPage, resolvedPageSize);
+        return PageResponse.of(items, result.totalCount(), result.page(), result.pageSize());
     }
 
     private static int resolvePage(Integer page) {
@@ -145,18 +128,24 @@ public class PipelineRunsController {
         return page;
     }
 
-    private static PipelineRun.Status parseRunStatus(String raw) {
+    private static PipelineRunStatus parseRunStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         try {
-            return PipelineRun.Status.valueOf(raw.toUpperCase());
+            return PipelineRunStatus.valueOf(raw.toUpperCase());
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Invalid run status: '" + raw + "'. "
                     + "Expected one of: UPLOADED, DISPATCHED, IN_PROGRESS, COMPLETED, PARTIAL, STALLED");
         }
     }
 
-    private static PipelineItem.Status parseItemStatus(String raw) {
+    private static PipelineItemStatus parseItemStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         try {
-            return PipelineItem.Status.valueOf(raw.toUpperCase());
+            return PipelineItemStatus.valueOf(raw.toUpperCase());
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Invalid item status: '" + raw + "'. "
                     + "Expected one of: PARSED, PARSED_PENDING, ACCEPTED, REJECTED");

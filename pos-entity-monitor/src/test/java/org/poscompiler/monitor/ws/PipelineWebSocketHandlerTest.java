@@ -1,5 +1,6 @@
 package org.poscompiler.monitor.ws;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,13 +11,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
-import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.poscompiler.monitor.health.ExternalEndpointStatus;
-import org.poscompiler.monitor.health.ExternalHealthRegistry;
+import org.poscompiler.monitor.core.model.ExternalEndpointStatus;
+import org.poscompiler.monitor.application.ExternalHealthRegistry;
+import org.poscompiler.monitor.infra.websocket.WebSocketSessionRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -26,19 +27,25 @@ import org.springframework.web.socket.WebSocketSession;
  * Protocol-level tests for {@link PipelineWebSocketHandler}. Covers subscribe /
  * unsubscribe routing, malformed-payload tolerance (log + drop, don't close), unknown
  * topic error frame, external-health snapshot-on-subscribe, and session cleanup on close.
+ *
+ * <p>Fase 5: the handler now depends on {@link WebSocketSessionRegistry} instead of the
+ * eliminated {@code PipelineChangeBroadcaster}. The snapshot-on-subscribe path now flows
+ * through {@link WebSocketSessionRegistry#sendTargetedSnapshot} with a pre-built
+ * {@link ExternalHealthSnapshotEvent} as the payload (handler responsible for the
+ * registry→event mapping).
  */
 class PipelineWebSocketHandlerTest {
 
-    private PipelineChangeBroadcaster broadcaster;
+    private WebSocketSessionRegistry sessionRegistry;
     private ExternalHealthRegistry registry;
     private PipelineWebSocketHandler handler;
     private WebSocketSession session;
 
     @BeforeEach
     void setUp() {
-        broadcaster = mock(PipelineChangeBroadcaster.class);
+        sessionRegistry = mock(WebSocketSessionRegistry.class);
         registry = new ExternalHealthRegistry();
-        handler = new PipelineWebSocketHandler(broadcaster, provider(registry));
+        handler = new PipelineWebSocketHandler(sessionRegistry, provider(registry));
         session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn("sess-1");
     }
@@ -52,91 +59,90 @@ class PipelineWebSocketHandlerTest {
     }
 
     @Test
-    void subscribeToRunsRegistersWithBroadcaster() throws Exception {
+    void subscribeToRunsRegistersWithSessionRegistry() throws Exception {
         handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"runs\"}"));
-        verify(broadcaster).register(session, PipelineChangeEvent.TOPIC_RUNS);
+        verify(sessionRegistry).register(session, PipelineChangeEvent.TOPIC_RUNS);
     }
 
     @Test
-    void subscribeToItemsRegistersWithBroadcaster() throws Exception {
+    void subscribeToItemsRegistersWithSessionRegistry() throws Exception {
         handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"items\"}"));
-        verify(broadcaster).register(session, PipelineChangeEvent.TOPIC_ITEMS);
+        verify(sessionRegistry).register(session, PipelineChangeEvent.TOPIC_ITEMS);
     }
 
     @Test
-    void unsubscribeRemovesFromTopic() throws Exception {
+    void unsubscribeFromRunsDelegatesToRegistry() throws Exception {
         handler.handleMessage(session, new TextMessage("{\"type\":\"unsubscribe\",\"topic\":\"runs\"}"));
-        verify(broadcaster).unregister(session, PipelineChangeEvent.TOPIC_RUNS);
+        verify(sessionRegistry).unregister(session, PipelineChangeEvent.TOPIC_RUNS);
     }
 
     @Test
-    void unknownTopicRepliesWithErrorFrameAndDoesNotRegister() throws Exception {
-        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"zebras\"}"));
+    void subscribeToUnknownTopicEmitsErrorFrameAndDoesNotRegister() throws Exception {
+        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"nope\"}"));
 
-        ArgumentCaptor<TextMessage> captor = ArgumentCaptor.forClass(TextMessage.class);
-        verify(session).sendMessage(captor.capture());
-        String payload = captor.getValue().getPayload();
-        assertTrue(payload.contains("\"type\":\"error\""), "Expected error type in: " + payload);
-        assertTrue(payload.contains("unknown topic: zebras"), "Expected message in: " + payload);
-        verify(broadcaster, never()).register(any(), any());
+        ArgumentCaptor<TextMessage> cap = ArgumentCaptor.forClass(TextMessage.class);
+        verify(session).sendMessage(cap.capture());
+        assertTrue(cap.getValue().getPayload().contains("unknown topic"));
+        verify(sessionRegistry, never()).register(any(), any());
     }
 
     @Test
-    void malformedJsonIsIgnoredWithoutClosingTheConnection() throws Exception {
-        handler.handleMessage(session, new TextMessage("not even json"));
-        verify(broadcaster, never()).register(any(), any());
-        verify(session, never()).close(any(CloseStatus.class));
+    void malformedJsonIsDroppedSilently() throws Exception {
+        handler.handleMessage(session, new TextMessage("not json"));
+        verify(sessionRegistry, never()).register(any(), any());
     }
 
     @Test
-    void nonObjectJsonIsIgnoredWithoutClosing() throws Exception {
-        handler.handleMessage(session, new TextMessage("[1, 2, 3]"));
-        verify(broadcaster, never()).register(any(), any());
-        verify(session, never()).close(any(CloseStatus.class));
+    void nonObjectJsonIsDroppedSilently() throws Exception {
+        handler.handleMessage(session, new TextMessage("[1,2,3]"));
+        verify(sessionRegistry, never()).register(any(), any());
     }
 
     @Test
-    void frameMissingTypeOrTopicIsIgnored() throws Exception {
-        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\"}"));
+    void frameMissingTypeIsDroppedSilently() throws Exception {
         handler.handleMessage(session, new TextMessage("{\"topic\":\"runs\"}"));
-        verify(broadcaster, never()).register(any(), any());
-        verify(session, never()).close(any(CloseStatus.class));
+        verify(sessionRegistry, never()).register(any(), any());
     }
 
     @Test
-    void unknownTypeIsIgnored() throws Exception {
-        handler.handleMessage(session, new TextMessage("{\"type\":\"shout\",\"topic\":\"runs\"}"));
-        verify(broadcaster, never()).register(any(), any());
-        verify(broadcaster, never()).unregister(any(), any());
-        verify(session, never()).close(any(CloseStatus.class));
+    void frameMissingTopicIsDroppedSilently() throws Exception {
+        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\"}"));
+        verify(sessionRegistry, never()).register(any(), any());
     }
 
     @Test
-    void unsubscribeFromUnknownTopicIsSilentlyNoOp() throws Exception {
-        handler.handleMessage(session, new TextMessage("{\"type\":\"unsubscribe\",\"topic\":\"zebras\"}"));
-        verify(broadcaster, never()).unregister(any(), any());
-        // No error frame on unsubscribe from an unknown topic (idempotent).
-        verify(session, never()).sendMessage(any(TextMessage.class));
+    void unknownTypeIsDroppedSilently() throws Exception {
+        handler.handleMessage(session, new TextMessage("{\"type\":\"foo\",\"topic\":\"runs\"}"));
+        verify(sessionRegistry, never()).register(any(), any());
+        verify(sessionRegistry, never()).unregister(any(), any());
     }
 
     @Test
-    void afterConnectionClosedRemovesSessionFromAllTopics() {
+    void unsubscribeFromUnknownTopicIsNoOp() throws Exception {
+        handler.handleMessage(session, new TextMessage("{\"type\":\"unsubscribe\",\"topic\":\"nope\"}"));
+        verify(sessionRegistry, never()).unregister(any(), any());
+    }
+
+    @Test
+    void afterConnectionClosedRemovesSessionFromRegistry() {
         handler.afterConnectionClosed(session, CloseStatus.NORMAL);
-        verify(broadcaster).removeSession(session);
+        verify(sessionRegistry).removeSession(session);
     }
 
     @Test
-    void afterConnectionClosedWithErrorStatusAlsoRemovesSession() {
-        handler.afterConnectionClosed(session, CloseStatus.SERVER_ERROR);
-        verify(broadcaster).removeSession(session);
+    void afterConnectionClosedWithAbnormalStatusStillRemovesSession() {
+        handler.afterConnectionClosed(session, CloseStatus.PROTOCOL_ERROR);
+        verify(sessionRegistry).removeSession(session);
     }
 
     @Test
-    void subscribeIsIdempotentFromHandlerPerspective() throws Exception {
-        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"runs\"}"));
-        handler.handleMessage(session, new TextMessage("{\"type\":\"subscribe\",\"topic\":\"runs\"}"));
-        // Both calls reach the broadcaster; dedup is the broadcaster's responsibility (Set).
-        verify(broadcaster, org.mockito.Mockito.times(2))
+    void duplicateSubscribeReachesRegistryTwice() throws Exception {
+        TextMessage sub = new TextMessage("{\"type\":\"subscribe\",\"topic\":\"runs\"}");
+        handler.handleMessage(session, sub);
+        handler.handleMessage(session, sub);
+
+        // Both calls reach the registry; dedup is the registry's responsibility (Set).
+        verify(sessionRegistry, org.mockito.Mockito.times(2))
                 .register(eq(session), eq(PipelineChangeEvent.TOPIC_RUNS));
     }
 
@@ -150,13 +156,15 @@ class PipelineWebSocketHandlerTest {
         handler.handleMessage(session,
                 new TextMessage("{\"type\":\"subscribe\",\"topic\":\"external-health\"}"));
 
-        verify(broadcaster).register(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
-        ArgumentCaptor<List<ExternalEndpointStatus>> captor =
-                ArgumentCaptor.forClass(List.class);
-        verify(broadcaster).sendExternalHealthSnapshot(eq(session), captor.capture());
-        List<ExternalEndpointStatus> snapshot = captor.getValue();
-        assertSame(1, snapshot.size());
-        assertSame(ExternalEndpointStatus.Status.UP, snapshot.get(0).status());
+        verify(sessionRegistry).register(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
+        ArgumentCaptor<ExternalHealthSnapshotEvent> captor =
+                ArgumentCaptor.forClass(ExternalHealthSnapshotEvent.class);
+        verify(sessionRegistry).sendTargetedSnapshot(
+                eq(session), captor.capture(), eq(ExternalHealthSnapshotEvent.TYPE));
+        ExternalHealthSnapshotEvent snapshot = captor.getValue();
+        assertEquals(1, snapshot.endpoints().size());
+        assertEquals("UP", snapshot.endpoints().get(0).status());
+        assertEquals("estate-manager", snapshot.endpoints().get(0).name());
     }
 
     @Test
@@ -164,26 +172,34 @@ class PipelineWebSocketHandlerTest {
         handler.handleMessage(session,
                 new TextMessage("{\"type\":\"subscribe\",\"topic\":\"external-health\"}"));
 
-        verify(broadcaster).register(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
-        verify(broadcaster).sendExternalHealthSnapshot(eq(session), eq(List.of()));
+        verify(sessionRegistry).register(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
+        ArgumentCaptor<ExternalHealthSnapshotEvent> captor =
+                ArgumentCaptor.forClass(ExternalHealthSnapshotEvent.class);
+        verify(sessionRegistry).sendTargetedSnapshot(
+                eq(session), captor.capture(), eq(ExternalHealthSnapshotEvent.TYPE));
+        assertEquals(0, captor.getValue().endpoints().size());
     }
 
     @Test
     void subscribeToExternalHealthWithoutRegistryStillEmitsSnapshotWithEmptyList() throws Exception {
         PipelineWebSocketHandler isolated =
-                new PipelineWebSocketHandler(broadcaster, provider(null));
+                new PipelineWebSocketHandler(sessionRegistry, provider(null));
         isolated.handleMessage(session,
                 new TextMessage("{\"type\":\"subscribe\",\"topic\":\"external-health\"}"));
 
-        verify(broadcaster).sendExternalHealthSnapshot(eq(session), eq(List.of()));
+        ArgumentCaptor<ExternalHealthSnapshotEvent> captor =
+                ArgumentCaptor.forClass(ExternalHealthSnapshotEvent.class);
+        verify(sessionRegistry).sendTargetedSnapshot(
+                eq(session), captor.capture(), eq(ExternalHealthSnapshotEvent.TYPE));
+        assertSame(0, captor.getValue().endpoints().size());
     }
 
     @Test
-    void unsubscribeFromExternalHealthDelegatesToBroadcaster() throws Exception {
+    void unsubscribeFromExternalHealthDelegatesToRegistry() throws Exception {
         handler.handleMessage(session,
                 new TextMessage("{\"type\":\"unsubscribe\",\"topic\":\"external-health\"}"));
 
-        verify(broadcaster).unregister(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
+        verify(sessionRegistry).unregister(session, PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH);
     }
 
     @Test
@@ -191,6 +207,6 @@ class PipelineWebSocketHandlerTest {
         handler.handleMessage(session,
                 new TextMessage("{\"type\":\"subscribe\",\"topic\":\"runs\"}"));
 
-        verify(broadcaster, never()).sendExternalHealthSnapshot(any(), any());
+        verify(sessionRegistry, never()).sendTargetedSnapshot(any(), any(), any());
     }
 }

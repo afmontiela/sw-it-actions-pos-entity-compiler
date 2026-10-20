@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.health.ExternalEndpointStatus;
+import org.poscompiler.monitor.core.model.ExternalEndpointStatus;
 
 import tools.jackson.databind.json.JsonMapper;
 

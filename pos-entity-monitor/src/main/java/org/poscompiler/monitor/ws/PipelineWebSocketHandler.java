@@ -2,7 +2,8 @@ package org.poscompiler.monitor.ws;
 
 import java.io.IOException;
 
-import org.poscompiler.monitor.health.ExternalHealthRegistry;
+import org.poscompiler.monitor.application.ExternalHealthRegistry;
+import org.poscompiler.monitor.infra.websocket.WebSocketSessionRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <ul>
  *   <li>Client sends {@code {"type":"subscribe","topic":"runs"|"items"}} ⇒ handler
- *       registers the session on the broadcaster's topic set.</li>
+ *       registers the session on the registry's topic set.</li>
  *   <li>Client sends {@code {"type":"unsubscribe","topic":"..."}} ⇒ handler removes the
  *       session from that topic.</li>
  *   <li>Any other payload shape ⇒ WARN + ignore (connection stays open; the operator
@@ -32,29 +33,35 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  *
  * <p>On connection close (normal, by error, by timeout) the handler is responsible for
- * removing the session from EVERY topic the broadcaster might have it in. This is the
- * only place in the module that calls {@link PipelineChangeBroadcaster#removeSession}.
+ * removing the session from EVERY topic the registry might have it in. This is the
+ * only place in the module that calls {@link WebSocketSessionRegistry#removeSession}.
  */
 @Component
 public class PipelineWebSocketHandler extends TextWebSocketHandler {
 
     private static final Logger log = LoggerFactory.getLogger(PipelineWebSocketHandler.class);
 
-    private final PipelineChangeBroadcaster broadcaster;
+    private final WebSocketSessionRegistry sessionRegistry;
     /**
-     * Registry of external-health endpoints. Optional (via {@link ObjectProvider}) because
-     * the entire {@code org.poscompiler.monitor.health} package is {@code @ConditionalOnProperty}
-     * on {@code monitor.ws.enabled=true} — which, as of today, matches the condition the
-     * handler itself is also under (both are inside the WS-only runtime). The provider
-     * indirection just keeps the handler non-strict for future refactors where the
-     * registry might live elsewhere.
+     * Registry of external-health endpoints. Lives in {@link org.poscompiler.monitor.application}
+     * as an unconditional bean (it is always registered so this handler can safely request
+     * a snapshot). What <em>is</em> conditional on {@code monitor.ws.enabled=true} is the
+     * {@code application.ProbeExternalEndpointService} that populates the registry; when
+     * WS is OFF the probing stack is not instantiated, the registry stays empty, and
+     * {@link ExternalHealthRegistry#snapshot()} returns an empty list. In that same OFF
+     * state this handler itself is not instantiated either (the whole WS endpoint is
+     * {@code @ConditionalOnProperty} on {@code monitor.ws.enabled=true}), so the snapshot
+     * code path is unreachable when the registry is empty-by-construction. The
+     * {@link ObjectProvider} indirection keeps the handler non-strict for future refactors
+     * where the registry might move to a different package or get its own
+     * {@code @ConditionalOnProperty}.
      */
     private final ObjectProvider<ExternalHealthRegistry> externalHealthRegistryProvider;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    public PipelineWebSocketHandler(PipelineChangeBroadcaster broadcaster,
+    public PipelineWebSocketHandler(WebSocketSessionRegistry sessionRegistry,
                                     ObjectProvider<ExternalHealthRegistry> externalHealthRegistryProvider) {
-        this.broadcaster = broadcaster;
+        this.sessionRegistry = sessionRegistry;
         this.externalHealthRegistryProvider = externalHealthRegistryProvider;
     }
 
@@ -97,20 +104,18 @@ public class PipelineWebSocketHandler extends TextWebSocketHandler {
             sendError(session, "unknown topic: " + topic);
             return;
         }
-        broadcaster.register(session, topic);
+        sessionRegistry.register(session, topic);
         log.debug("WS session {} subscribed to topic={}", session.getId(), topic);
         if (PipelineChangeEvent.TOPIC_EXTERNAL_HEALTH.equals(topic)) {
             // Snapshot-on-subscribe: send the current state of every registered external
             // endpoint right away so the client can paint the UI without a parallel REST
             // round-trip. See add-monitor-estate-manager-healthcheck design D2.
             ExternalHealthRegistry registry = externalHealthRegistryProvider.getIfAvailable();
-            if (registry != null) {
-                broadcaster.sendExternalHealthSnapshot(session, registry.snapshot());
-            } else {
-                // Registry not available (e.g. test that excluded the health package).
-                // Still emit an empty snapshot so the client gets a deterministic frame.
-                broadcaster.sendExternalHealthSnapshot(session, java.util.List.of());
-            }
+            java.util.List<org.poscompiler.monitor.core.model.ExternalEndpointStatus> endpoints =
+                    registry != null ? registry.snapshot() : java.util.List.of();
+            sessionRegistry.sendTargetedSnapshot(session,
+                    ExternalHealthSnapshotEvent.of(endpoints),
+                    ExternalHealthSnapshotEvent.TYPE);
         }
     }
 
@@ -123,7 +128,7 @@ public class PipelineWebSocketHandler extends TextWebSocketHandler {
                     session.getId(), topic);
             return;
         }
-        broadcaster.unregister(session, topic);
+        sessionRegistry.unregister(session, topic);
         log.debug("WS session {} unsubscribed from topic={}", session.getId(), topic);
     }
 
@@ -144,7 +149,7 @@ public class PipelineWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        broadcaster.removeSession(session);
+        sessionRegistry.removeSession(session);
         if (status.getCode() == CloseStatus.NORMAL.getCode()
                 || status.getCode() == CloseStatus.GOING_AWAY.getCode()) {
             log.debug("WS session closed cleanly: id={} status={}", session.getId(), status);

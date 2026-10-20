@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
-import org.poscompiler.monitor.health.ExternalEndpointStatus;
+import org.poscompiler.monitor.core.model.ExternalEndpointStatus;
 
 /**
  * Wire frame emitted on the {@code external-health} WebSocket topic when the status of

@@ -13,11 +13,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.persistence.PipelineItemRepository;
-import org.poscompiler.monitor.persistence.model.PipelineItem;
+import org.poscompiler.monitor.core.model.PipelineItem;
+import org.poscompiler.monitor.core.model.PipelineItemStatus;
+import org.poscompiler.monitor.core.port.in.QueryPipelineItemUseCase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,7 +26,11 @@ import org.springframework.context.annotation.Import;
 /**
  * Verifies the {@link PipelineItemsController} path-regex workaround (see the
  * {@code {fileName:.+}} gotcha in AGENTS.md): a filename ending in {@code .xml} must
- * round-trip to the repository with the extension intact.
+ * round-trip to the use case with the extension intact.
+ *
+ * <p>Fase 6 re-wiring: the controller now depends on {@link QueryPipelineItemUseCase};
+ * the previous {@code PipelineItemRepository} dependency is gone. Tests stub the use case
+ * directly.
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -53,35 +57,29 @@ class PipelineItemsControllerTest {
     private int port;
 
     @Autowired
-    private PipelineItemRepository itemRepository;
+    private QueryPipelineItemUseCase useCase;
 
     @BeforeEach
     void resetMocks() {
-        reset(itemRepository);
+        reset(useCase);
     }
 
     @Test
     void preservesXmlExtensionInPathVariable() throws Exception {
         String fileName = "exchangeRate-abc.xml";
-        PipelineItem item = new PipelineItem();
-        item.setFileName(fileName);
-        item.setCorrelationId("cid");
-        item.setEntity("exrates");
-        item.setStatus(PipelineItem.Status.ACCEPTED);
-        item.setResponseCount(1);
-        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
-        when(itemRepository.findById(fileName)).thenReturn(Optional.of(item));
+        PipelineItem item = sampleAcceptedItem(fileName, "cid", /* parsed */ null, /* responses */ List.of());
+        when(useCase.findById(fileName)).thenReturn(Optional.of(item));
 
         HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName);
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("\"fileName\":\"" + fileName + "\""), response.body());
-        verify(itemRepository).findById(fileName); // confirms the ".xml" wasn't truncated
+        verify(useCase).findById(fileName); // confirms the ".xml" wasn't truncated
     }
 
     @Test
     void returns404ForMissingItem() throws Exception {
-        when(itemRepository.findById("gone.xml")).thenReturn(Optional.empty());
+        when(useCase.findById("gone.xml")).thenReturn(Optional.empty());
 
         HttpResponse<String> response = get(port, "/api/pipeline/items/gone.xml");
 
@@ -92,65 +90,52 @@ class PipelineItemsControllerTest {
     @Test
     void itemDetailExposesPointerEventIdsOnParsedAndResponses() throws Exception {
         String fileName = "exchangeRate-pointer.xml";
-        ObjectId parsedEventId = new ObjectId();
-        ObjectId responseEventId = new ObjectId();
+        String parsedHex = "6523abcde012345678901111";
+        String responseHex = "6523abcde012345678902222";
 
-        PipelineItem item = new PipelineItem();
-        item.setFileName(fileName);
-        item.setCorrelationId("cid-ptr");
-        item.setEntity("exrates");
-        item.setStatus(PipelineItem.Status.ACCEPTED);
-        item.setResponseCount(1);
-        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed(
+                "parse-msg-1",
+                /* moduleName */ null,
+                Instant.parse("2026-10-13T10:04:00Z"),
+                /* data */ java.util.Map.of(),
+                parsedHex);
 
-        PipelineItem.Parsed parsed = new PipelineItem.Parsed();
-        parsed.setMessageId("parse-msg-1");
-        parsed.setPublishedAt(Instant.parse("2026-10-13T10:04:00Z"));
-        parsed.setEventId(parsedEventId);
-        item.setParsed(parsed);
+        PipelineItem.Response resp = new PipelineItem.Response(
+                "resp-msg-1",
+                Instant.parse("2026-10-13T10:05:00Z"),
+                1,
+                responseHex);
 
-        PipelineItem.Response resp = new PipelineItem.Response();
-        resp.setMessageId("resp-msg-1");
-        resp.setPublishedAt(Instant.parse("2026-10-13T10:05:00Z"));
-        resp.setAcceptedCount(1);
-        resp.setEventId(responseEventId);
-        item.setResponses(List.of(resp));
-
-        when(itemRepository.findById(fileName)).thenReturn(Optional.of(item));
+        PipelineItem item = sampleAcceptedItem(fileName, "cid-ptr", parsed, List.of(resp));
+        when(useCase.findById(fileName)).thenReturn(Optional.of(item));
 
         HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName);
 
         assertEquals(200, response.statusCode());
         String body = response.body();
-        assertTrue(body.contains("\"eventId\":\"" + parsedEventId.toHexString() + "\""), body);
-        assertTrue(body.contains("\"eventId\":\"" + responseEventId.toHexString() + "\""), body);
+        assertTrue(body.contains("\"eventId\":\"" + parsedHex + "\""), body);
+        assertTrue(body.contains("\"eventId\":\"" + responseHex + "\""), body);
     }
 
     @Test
     void itemDetailExposesNullPointerEventIdsForLegacyItem() throws Exception {
         String fileName = "exchangeRate-legacy.xml";
-        PipelineItem item = new PipelineItem();
-        item.setFileName(fileName);
-        item.setCorrelationId("cid-legacy");
-        item.setEntity("exrates");
-        item.setStatus(PipelineItem.Status.ACCEPTED);
-        item.setResponseCount(1);
-        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
 
-        PipelineItem.Parsed parsed = new PipelineItem.Parsed();
-        parsed.setMessageId("parse-msg-legacy");
-        parsed.setPublishedAt(Instant.parse("2026-10-13T10:04:00Z"));
-        // eventId deliberately left null (legacy)
-        item.setParsed(parsed);
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed(
+                "parse-msg-legacy",
+                /* moduleName */ null,
+                Instant.parse("2026-10-13T10:04:00Z"),
+                /* data */ java.util.Map.of(),
+                /* eventId */ null);
 
-        PipelineItem.Response resp = new PipelineItem.Response();
-        resp.setMessageId("resp-msg-legacy");
-        resp.setPublishedAt(Instant.parse("2026-10-13T10:05:00Z"));
-        resp.setAcceptedCount(1);
-        // eventId deliberately left null (legacy)
-        item.setResponses(List.of(resp));
+        PipelineItem.Response resp = new PipelineItem.Response(
+                "resp-msg-legacy",
+                Instant.parse("2026-10-13T10:05:00Z"),
+                1,
+                /* eventId */ null);
 
-        when(itemRepository.findById(fileName)).thenReturn(Optional.of(item));
+        PipelineItem item = sampleAcceptedItem(fileName, "cid-legacy", parsed, List.of(resp));
+        when(useCase.findById(fileName)).thenReturn(Optional.of(item));
 
         HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName);
 
@@ -162,5 +147,20 @@ class PipelineItemsControllerTest {
         int secondIdx = body.indexOf("\"eventId\":null", firstIdx + 1);
         assertTrue(firstIdx >= 0 && secondIdx > firstIdx,
                 "Expected two null eventId occurrences (parsed + response), got: " + body);
+    }
+
+    private static PipelineItem sampleAcceptedItem(String fileName,
+                                                   String correlationId,
+                                                   PipelineItem.Parsed parsed,
+                                                   List<PipelineItem.Response> responses) {
+        return new PipelineItem(
+                fileName,
+                correlationId,
+                "exrates",
+                parsed,
+                responses,
+                /* responseCount */ 1,
+                PipelineItemStatus.ACCEPTED,
+                Instant.parse("2026-10-13T10:05:00Z"));
     }
 }

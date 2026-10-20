@@ -34,9 +34,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * network. {@code GcpPubSubAutoConfiguration} and {@code GcpContextAutoConfiguration}
  * are excluded so no {@code CredentialsProvider} is built and no project-id client is
  * initialized. The Mongo autoconfigs stay enabled so Spring can wire the aggregate
- * persistence beans ({@code PipelineEventWriter}, {@code PipelineRunService},
- * repositories) that the handlers depend on; {@code MongoTemplate} is created lazily and
- * does not open a socket at startup.
+ * beans ({@code application.IngestEventService} and the 3 query services, the 4 Pub/Sub
+ * handlers, the 3 Mongo repository adapters under {@code infra.mongo}, the WebSocket
+ * broadcaster adapter under {@code infra.websocket}, and the HTTP probing adapter under
+ * {@code infra.http}) that the context wires up; {@code MongoTemplate} is created lazily
+ * and does not open a socket at startup.
  * {@link org.poscompiler.monitor.persistence.MongoIndexInitializer} is the only piece
  * that would eagerly connect, and it is disabled here via
  * {@code monitor.persistence.initialize-indexes=false}. The six placeholders in

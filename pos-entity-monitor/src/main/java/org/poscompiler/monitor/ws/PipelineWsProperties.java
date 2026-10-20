@@ -5,8 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Configuration for the pipeline WebSocket layer. Single feature flag that gates the
  * entire realtime subsystem: when {@code false}, the {@code /ws/pipeline} endpoint is not
- * registered (handshake returns {@code 404}) and the {@link PipelineChangeBroadcaster}
- * short-circuits to a no-op so {@link org.poscompiler.monitor.persistence.PipelineRunService}
+ * registered (handshake returns {@code 404}) and both
+ * {@link org.poscompiler.monitor.infra.websocket.WebSocketSessionRegistry} and
+ * {@link org.poscompiler.monitor.infra.websocket.PipelineChangeBroadcasterAdapter}
+ * short-circuit to a no-op so {@link org.poscompiler.monitor.application.IngestEventService}
  * incurs zero overhead per Mongo write.
  *
  * <ul>

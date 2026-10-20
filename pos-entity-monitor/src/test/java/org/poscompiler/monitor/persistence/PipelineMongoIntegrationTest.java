@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.poscompiler.monitor.core.model.IncomingMessage;
+import org.poscompiler.monitor.core.port.in.IngestEventUseCase;
+import org.poscompiler.monitor.core.model.PipelineStage;
 import org.poscompiler.monitor.persistence.model.PipelineEvent;
 import org.poscompiler.monitor.persistence.model.PipelineItem;
 import org.poscompiler.monitor.persistence.model.PipelineRun;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
-import org.poscompiler.monitor.ws.PipelineChangeBroadcaster;
+import org.poscompiler.monitor.infra.websocket.PipelineChangeBroadcasterAdapter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -80,22 +82,19 @@ class PipelineMongoIntegrationTest {
     }
 
     @Autowired
-    PipelineEventWriter writer;
-
-    @Autowired
-    PipelineRunService runService;
+    IngestEventUseCase ingestEventUseCase;
 
     @Autowired
     MongoTemplate mongoTemplate;
 
     /**
-     * Spy — not a mock — so the real {@link PipelineChangeBroadcaster#runUpdated} /
+     * Spy — not a mock — so the real {@link PipelineChangeBroadcasterAdapter#runUpdated} /
      * {@code runCreated} / {@code itemUpdated} logic still runs (it's a no-op anyway when
      * there are no registered WebSocket sessions, which this test has none of). The spy
      * lets us verify the exact sequence of calls that an end-to-end run triggers.
      */
     @MockitoSpyBean
-    PipelineChangeBroadcaster broadcaster;
+    PipelineChangeBroadcasterAdapter broadcaster;
 
     @Test
     void fullRunOfFiveItemsReachesCompletedState() {
@@ -223,9 +222,10 @@ class PipelineMongoIntegrationTest {
 
     @Test
     void redeliveryOfSameEventDoesNotCreateDuplicatePipelineEvent() {
-        PubSubIncomingMessage msg = uploadMessage("upload-redeliver").message;
-        PipelineEvent first = writer.append(msg, "gcs-upload", PipelineStage.GCS_UPLOAD);
-        PipelineEvent second = writer.append(msg, "gcs-upload", PipelineStage.GCS_UPLOAD);
+        IngestEnvelope env = uploadMessage("upload-redeliver");
+        // Deliver the same (listener, messageId) twice; the adapter must dedupe.
+        PipelineEvent first = ingestAndReturn(env);
+        PipelineEvent second = ingestAndReturn(env);
 
         assertThat(first.getId()).isEqualTo(second.getId());
         long count = mongoTemplate.count(
@@ -306,10 +306,30 @@ class PipelineMongoIntegrationTest {
         ingestAndReturn(env);
     }
 
+    /**
+     * Dispatches the envelope through the inbound use case and then reads the persisted
+     * {@code pipelineEvents} document back by {@code (listener, messageId)} so tests can
+     * assert on the Mongo {@code ObjectId} assigned by the adapter. The use case is void
+     * (Fase 4), so this readback is the only way to get the generated id — the
+     * adapter-level dedup makes it idempotent across re-deliveries.
+     */
     private PipelineEvent ingestAndReturn(IngestEnvelope env) {
-        PipelineEvent event = writer.append(env.message, env.listener, env.stage);
-        runService.apply(event);
-        return event;
+        ingestEventUseCase.ingest(toIncomingMessage(env.message), env.listener, env.stage);
+        PipelineEvent persisted = mongoTemplate.findOne(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        org.springframework.data.mongodb.core.query.Criteria
+                                .where("listener").is(env.listener)
+                                .and("messageId").is(env.message.messageId())),
+                PipelineEvent.class);
+        if (persisted == null) {
+            throw new AssertionError("pipelineEvents document not found for listener="
+                    + env.listener + ", messageId=" + env.message.messageId());
+        }
+        return persisted;
+    }
+
+    private static IncomingMessage toIncomingMessage(PubSubIncomingMessage m) {
+        return new IncomingMessage(m.messageId(), m.publishTime(), m.payload(), m.attributes());
     }
 
     private IngestEnvelope uploadMessage(String messageId) {

@@ -1,6 +1,6 @@
 package org.poscompiler.monitor.rest;
 
-import org.poscompiler.monitor.persistence.PipelineItemRepository;
+import org.poscompiler.monitor.core.port.in.QueryPipelineItemUseCase;
 import org.poscompiler.monitor.rest.dto.PipelineItemResponse;
 import org.poscompiler.monitor.rest.mapper.PipelineItemMapper;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,7 +9,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST endpoint for pipeline items — a single detail-only path.
+ * REST endpoint for pipeline items — a single detail-only path. Fase 6 re-cables this
+ * controller onto the {@link QueryPipelineItemUseCase} inbound port; the Mongo repository
+ * is no longer injected here.
  *
  * <p>The {@code {fileName:.+}} regex is REQUIRED: Spring's default path variable regex
  * is {@code [^/]+} but internally the servlet dispatcher strips file extensions when
@@ -22,15 +24,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/pipeline/items")
 public class PipelineItemsController {
 
-    private final PipelineItemRepository repository;
+    private final QueryPipelineItemUseCase useCase;
 
-    public PipelineItemsController(PipelineItemRepository repository) {
-        this.repository = repository;
+    public PipelineItemsController(QueryPipelineItemUseCase useCase) {
+        this.useCase = useCase;
     }
 
     @GetMapping("/{fileName:.+}")
     public PipelineItemResponse detail(@PathVariable String fileName) {
-        return repository.findById(fileName)
+        return useCase.findById(fileName)
                 .map(PipelineItemMapper::toResponse)
                 .orElseThrow(() -> PipelineNotFoundException.forItem(fileName));
     }

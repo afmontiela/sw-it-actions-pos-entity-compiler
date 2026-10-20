@@ -3,7 +3,6 @@ package org.poscompiler.monitor.rest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.poscompiler.monitor.rest.PipelineRestTestSupport.get;
@@ -18,20 +17,24 @@ import java.util.Optional;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.persistence.PipelineEventRepository;
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.core.model.PipelineEvent;
+import org.poscompiler.monitor.core.model.PipelineStage;
+import org.poscompiler.monitor.core.port.in.EventListCriteria;
+import org.poscompiler.monitor.core.port.in.PageOf;
+import org.poscompiler.monitor.core.port.in.QueryPipelineEventUseCase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Query;
 
 /**
  * Covers the mandatory-filter contract of {@link PipelineEventsController}: at least one
  * of {@code correlationId}, {@code listener}, {@code stage} must be present, otherwise
- * {@code 400}. Also sanity-checks the happy path (filter by {@code correlationId}).
+ * {@code 400}. Also sanity-checks the happy paths (filtered listing + detail by hex id).
+ *
+ * <p>Fase 6 re-wiring: the controller depends on {@link QueryPipelineEventUseCase}; the
+ * previous {@code MongoTemplate} + {@code PipelineEventRepository} wiring is gone. Tests
+ * stub the use case directly.
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -58,14 +61,11 @@ class PipelineEventsControllerTest {
     private int port;
 
     @Autowired
-    private MongoTemplate mongoTemplate;
-
-    @Autowired
-    private PipelineEventRepository eventRepository;
+    private QueryPipelineEventUseCase useCase;
 
     @BeforeEach
     void resetMocks() {
-        reset(mongoTemplate, eventRepository);
+        reset(useCase);
     }
 
     @Test
@@ -79,9 +79,10 @@ class PipelineEventsControllerTest {
 
     @Test
     void returnsEventsFilteredByCorrelationId() throws Exception {
-        PipelineEvent event = sampleEvent("cid-1");
-        when(mongoTemplate.count(any(Query.class), eq(PipelineEvent.class))).thenReturn(1L);
-        when(mongoTemplate.find(any(Query.class), eq(PipelineEvent.class))).thenReturn(List.of(event));
+        String hex = new ObjectId().toHexString();
+        PipelineEvent event = sampleEvent(hex, "cid-1");
+        when(useCase.list(any(EventListCriteria.class)))
+                .thenReturn(new PageOf<>(List.of(event), 1L, 0, 50));
 
         HttpResponse<String> response = get(port, "/api/pipeline/events?correlationId=cid-1");
 
@@ -89,8 +90,8 @@ class PipelineEventsControllerTest {
         assertTrue(response.body().contains("\"totalCount\":1"), response.body());
         assertTrue(response.body().contains("\"correlationId\":\"cid-1\""), response.body());
         assertTrue(response.body().contains("\"stage\":\"ORCHESTRATOR\""), response.body());
-        // ObjectId → 24-char hex
-        assertTrue(response.body().contains(event.getId().toHexString()), response.body());
+        // ObjectId → 24-char hex preserved
+        assertTrue(response.body().contains(hex), response.body());
     }
 
     @Test
@@ -103,17 +104,17 @@ class PipelineEventsControllerTest {
 
     @Test
     void detailReturnsEventByObjectIdHex() throws Exception {
-        PipelineEvent event = sampleEvent("cid-7");
-        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        String hex = new ObjectId().toHexString();
+        PipelineEvent event = sampleEvent(hex, "cid-7");
+        when(useCase.findById(hex)).thenReturn(Optional.of(event));
 
-        HttpResponse<String> response = get(port, "/api/pipeline/events/" + event.getId().toHexString());
+        HttpResponse<String> response = get(port, "/api/pipeline/events/" + hex);
 
         assertEquals(200, response.statusCode());
         // The event's own id field is serialized as "id" (24-char hex) by PipelineEventResponse,
         // consistent with the already-shipped list endpoint. "eventId" is reserved for
         // pointer fields on OTHER documents (pipelineRuns.source.*, pipelineItems.parsed/responses[*]).
-        assertTrue(response.body().contains("\"id\":\"" + event.getId().toHexString() + "\""),
-                response.body());
+        assertTrue(response.body().contains("\"id\":\"" + hex + "\""), response.body());
         assertTrue(response.body().contains("\"correlationId\":\"cid-7\""), response.body());
         assertTrue(response.body().contains("\"stage\":\"ORCHESTRATOR\""), response.body());
         assertTrue(response.body().contains("\"payloadRaw\":\"{\\\"ok\\\":true}\""), response.body());
@@ -130,29 +131,28 @@ class PipelineEventsControllerTest {
 
     @Test
     void detailReturns404ForMissingEventId() throws Exception {
-        ObjectId missing = new ObjectId();
-        when(eventRepository.findById(missing)).thenReturn(Optional.empty());
+        String hex = new ObjectId().toHexString();
+        when(useCase.findById(hex)).thenReturn(Optional.empty());
 
-        HttpResponse<String> response = get(port, "/api/pipeline/events/" + missing.toHexString());
+        HttpResponse<String> response = get(port, "/api/pipeline/events/" + hex);
 
         assertEquals(404, response.statusCode());
         assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
-        assertTrue(response.body().contains("eventId=" + missing.toHexString()), response.body());
+        assertTrue(response.body().contains("eventId=" + hex), response.body());
     }
 
-    private static PipelineEvent sampleEvent(String correlationId) {
-        PipelineEvent event = new PipelineEvent();
-        event.setId(new ObjectId());
-        event.setListener("orchestrator-exrates");
-        event.setStage(PipelineStage.ORCHESTRATOR);
-        event.setMessageId("msg-1");
-        event.setCorrelationId(correlationId);
-        event.setFileName("exchangeRate-1.xml");
-        event.setModuleName("exrates");
-        event.setAttributes(Map.of("x-correlation-id", correlationId));
-        event.setPayloadRaw("{\"ok\":true}");
-        event.setPublishTime(Instant.parse("2026-10-13T10:00:00Z"));
-        event.setReceivedAt(Instant.parse("2026-10-13T10:00:01Z"));
-        return event;
+    private static PipelineEvent sampleEvent(String hex, String correlationId) {
+        return new PipelineEvent(
+                hex,
+                "orchestrator-exrates",
+                PipelineStage.ORCHESTRATOR,
+                "msg-1",
+                correlationId,
+                "exchangeRate-1.xml",
+                "exrates",
+                Map.of("x-correlation-id", correlationId),
+                "{\"ok\":true}",
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:01Z"));
     }
 }

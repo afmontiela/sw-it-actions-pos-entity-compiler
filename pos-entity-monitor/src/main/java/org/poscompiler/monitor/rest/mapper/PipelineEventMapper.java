@@ -1,8 +1,15 @@
 package org.poscompiler.monitor.rest.mapper;
 
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
+import org.poscompiler.monitor.core.model.PipelineEvent;
 import org.poscompiler.monitor.rest.dto.PipelineEventResponse;
 
+/**
+ * Static mapper from the core {@link PipelineEvent} record to its REST DTO. Fase 6
+ * re-points the input type from the legacy {@code persistence.model.PipelineEvent
+ * @Document} to the core record. The hex {@code ObjectId} conversion on {@code id} already
+ * happens in the Mongo adapter (Fase 3); the core record exposes {@code id} as a 24-char
+ * hex string, so this mapper is a straight field-by-field copy.
+ */
 public final class PipelineEventMapper {
 
     private PipelineEventMapper() {
@@ -13,16 +20,16 @@ public final class PipelineEventMapper {
             return null;
         }
         return new PipelineEventResponse(
-                event.getId() == null ? null : event.getId().toHexString(),
-                event.getListener(),
-                event.getStage() == null ? null : event.getStage().name(),
-                event.getMessageId(),
-                event.getCorrelationId(),
-                event.getFileName(),
-                event.getModuleName(),
-                event.getAttributes(),
-                event.getPayloadRaw(),
-                event.getPublishTime(),
-                event.getReceivedAt());
+                event.id(),
+                event.listener(),
+                event.stage() == null ? null : event.stage().name(),
+                event.messageId(),
+                event.correlationId(),
+                event.fileName(),
+                event.moduleName(),
+                event.attributes(),
+                event.payloadRaw(),
+                event.publishTime(),
+                event.receivedAt());
     }
 }

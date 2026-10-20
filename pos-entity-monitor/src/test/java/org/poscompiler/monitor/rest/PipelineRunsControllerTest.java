@@ -1,10 +1,12 @@
 package org.poscompiler.monitor.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.poscompiler.monitor.rest.PipelineRestTestSupport.get;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
@@ -14,30 +16,34 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.persistence.PipelineItemRepository;
-import org.poscompiler.monitor.persistence.PipelineRunRepository;
-import org.poscompiler.monitor.persistence.model.PipelineItem;
-import org.poscompiler.monitor.persistence.model.PipelineRun;
+import org.mockito.ArgumentCaptor;
+import org.poscompiler.monitor.core.model.PipelineItem;
+import org.poscompiler.monitor.core.model.PipelineItemStatus;
+import org.poscompiler.monitor.core.model.PipelineRun;
+import org.poscompiler.monitor.core.model.PipelineRunStatus;
+import org.poscompiler.monitor.core.port.in.ItemListCriteria;
+import org.poscompiler.monitor.core.port.in.PageOf;
+import org.poscompiler.monitor.core.port.in.QueryPipelineRunUseCase;
+import org.poscompiler.monitor.core.port.in.RunListCriteria;
+import org.poscompiler.monitor.core.service.PipelineRunNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Query;
 
 /**
  * End-to-end REST tests for {@link PipelineRunsController} — pattern mirrors
  * {@code entity-compiler}'s {@code ConversionRestControllerTest}: real embedded server on
  * {@code RANDOM_PORT}, JDK {@code HttpClient} as the client (no MockMvc).
  *
- * <p>The persistence collaborators are stubbed via {@link PipelineRestTestSupport.StubbedCollaboratorsConfig}
- * — see its javadoc for why {@code @MockitoBean} on {@code MongoTemplate} doesn't work
- * here. Testcontainers coverage against a real Mongo lives in
- * {@link org.poscompiler.monitor.persistence.PipelineMongoIntegrationTest}, skipped on
- * machines without Docker.
+ * <p>Fase 6 re-wiring: the controller depends on {@link QueryPipelineRunUseCase}, and so
+ * does this test. The port is stubbed via
+ * {@link PipelineRestTestSupport.StubbedCollaboratorsConfig} and every scenario asserts
+ * both the HTTP response shape (byte-exact pin of the pre-Fase-6 contract) AND, when
+ * relevant, the exact {@link RunListCriteria} / {@link ItemListCriteria} the controller
+ * built from the HTTP params (via {@link ArgumentCaptor}).
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -64,24 +70,18 @@ class PipelineRunsControllerTest {
     private int port;
 
     @Autowired
-    private PipelineRunRepository runRepository;
-
-    @Autowired
-    private PipelineItemRepository itemRepository;
-
-    @Autowired
-    private MongoTemplate mongoTemplate;
+    private QueryPipelineRunUseCase useCase;
 
     @BeforeEach
     void resetMocks() {
-        reset(runRepository, itemRepository, mongoTemplate);
+        reset(useCase);
     }
 
     @Test
     void listsRunsWithEnvelope() throws Exception {
         PipelineRun run = sampleRun("abc-123");
-        when(mongoTemplate.count(any(Query.class), eq(PipelineRun.class))).thenReturn(1L);
-        when(mongoTemplate.find(any(Query.class), eq(PipelineRun.class))).thenReturn(List.of(run));
+        when(useCase.list(any(RunListCriteria.class)))
+                .thenReturn(new PageOf<>(List.of(run), 1L, 0, 10));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs?pageSize=10");
 
@@ -92,23 +92,32 @@ class PipelineRunsControllerTest {
         assertTrue(body.contains("\"page\":0"), body);
         assertTrue(body.contains("\"pageSize\":10"), body);
         assertTrue(body.contains("abc-123"), body);
+
+        ArgumentCaptor<RunListCriteria> captor = ArgumentCaptor.forClass(RunListCriteria.class);
+        verify(useCase).list(captor.capture());
+        assertEquals(10, captor.getValue().pageSize());
     }
 
     @Test
     void clampsPageSizeToMax() throws Exception {
-        when(mongoTemplate.count(any(Query.class), eq(PipelineRun.class))).thenReturn(0L);
-        when(mongoTemplate.find(any(Query.class), eq(PipelineRun.class))).thenReturn(List.of());
+        when(useCase.list(any(RunListCriteria.class)))
+                .thenReturn(new PageOf<>(List.of(), 0L, 0, 200));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs?pageSize=9999");
 
         assertEquals(200, response.statusCode());
-        // Default max is 200
+        // Default max is 200 (PipelineRestProperties.DEFAULT_MAX_PAGE_SIZE)
         assertTrue(response.body().contains("\"pageSize\":200"), response.body());
+
+        ArgumentCaptor<RunListCriteria> captor = ArgumentCaptor.forClass(RunListCriteria.class);
+        verify(useCase).list(captor.capture());
+        assertEquals(200, captor.getValue().pageSize(),
+                "Controller must clamp pageSize BEFORE handing the criteria to the use case");
     }
 
     @Test
     void returnsRunDetail() throws Exception {
-        when(runRepository.findById("abc-123")).thenReturn(Optional.of(sampleRun("abc-123")));
+        when(useCase.findById("abc-123")).thenReturn(Optional.of(sampleRun("abc-123")));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-123");
 
@@ -119,7 +128,7 @@ class PipelineRunsControllerTest {
 
     @Test
     void returns404ForMissingRun() throws Exception {
-        when(runRepository.findById("missing")).thenReturn(Optional.empty());
+        when(useCase.findById("missing")).thenReturn(Optional.empty());
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/missing");
 
@@ -139,35 +148,27 @@ class PipelineRunsControllerTest {
 
     @Test
     void runDetailExposesPointerEventIdsInSource() throws Exception {
-        ObjectId uploadId = new ObjectId();
-        ObjectId orchId = new ObjectId();
-        PipelineRun run = sampleRun("abc-123");
-        PipelineRun.Source source = new PipelineRun.Source();
-        source.setBucket("my-bucket");
-        source.setObjectId("exrates/2026/10/13/file.dat");
-        source.setGcsMessageId("gcs-msg-1");
-        source.setUploadEventId(uploadId);
-        source.setOrchestratorEventId(orchId);
-        run.setSource(source);
-        when(runRepository.findById("abc-123")).thenReturn(Optional.of(run));
+        String uploadHex = "6523abcde012345678901234";
+        String orchHex = "6523fedcba9876543210abcd";
+        PipelineRun run = sampleRunWithSource("abc-123",
+                new PipelineRun.Source("my-bucket", "exrates/2026/10/13/file.dat",
+                        null, "gcs-msg-1", null, null, uploadHex, orchHex));
+        when(useCase.findById("abc-123")).thenReturn(Optional.of(run));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-123");
 
         assertEquals(200, response.statusCode());
         String body = response.body();
-        assertTrue(body.contains("\"uploadEventId\":\"" + uploadId.toHexString() + "\""), body);
-        assertTrue(body.contains("\"orchestratorEventId\":\"" + orchId.toHexString() + "\""), body);
+        assertTrue(body.contains("\"uploadEventId\":\"" + uploadHex + "\""), body);
+        assertTrue(body.contains("\"orchestratorEventId\":\"" + orchHex + "\""), body);
     }
 
     @Test
     void runDetailExposesNullPointerEventIdsForLegacyDocuments() throws Exception {
-        PipelineRun run = sampleRun("abc-legacy");
-        PipelineRun.Source source = new PipelineRun.Source();
-        source.setBucket("my-bucket");
-        source.setObjectId("exrates/legacy.dat");
-        // uploadEventId / orchestratorEventId deliberately left null
-        run.setSource(source);
-        when(runRepository.findById("abc-legacy")).thenReturn(Optional.of(run));
+        PipelineRun run = sampleRunWithSource("abc-legacy",
+                new PipelineRun.Source("my-bucket", "exrates/legacy.dat",
+                        null, null, null, null, null, null));
+        when(useCase.findById("abc-legacy")).thenReturn(Optional.of(run));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-legacy");
 
@@ -179,7 +180,8 @@ class PipelineRunsControllerTest {
 
     @Test
     void itemsOfRunReturns404IfRunMissing() throws Exception {
-        when(runRepository.findById("missing")).thenReturn(Optional.empty());
+        when(useCase.listItemsOfRun(eq("missing"), any(ItemListCriteria.class)))
+                .thenThrow(new PipelineRunNotFoundException("missing"));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/missing/items");
 
@@ -188,10 +190,9 @@ class PipelineRunsControllerTest {
 
     @Test
     void itemsOfRunReturnsEnvelope() throws Exception {
-        when(runRepository.findById("abc-123")).thenReturn(Optional.of(sampleRun("abc-123")));
-        when(mongoTemplate.count(any(Query.class), eq(PipelineItem.class))).thenReturn(2L);
-        when(mongoTemplate.find(any(Query.class), eq(PipelineItem.class)))
-                .thenReturn(List.of(sampleItem("abc-123", "a.xml"), sampleItem("abc-123", "b.xml")));
+        when(useCase.listItemsOfRun(eq("abc-123"), any(ItemListCriteria.class)))
+                .thenReturn(new PageOf<>(List.of(sampleItem("abc-123", "a.xml"),
+                        sampleItem("abc-123", "b.xml")), 2L, 0, 50));
 
         HttpResponse<String> response = get(port, "/api/pipeline/runs/abc-123/items");
 
@@ -201,24 +202,47 @@ class PipelineRunsControllerTest {
         assertTrue(response.body().contains("b.xml"), response.body());
     }
 
+    // ------------------------- helpers (produce core records) -------------------------
+
     private static PipelineRun sampleRun(String correlationId) {
-        PipelineRun run = new PipelineRun();
-        run.setCorrelationId(correlationId);
-        run.setEntity("exrates");
-        run.setStatus(PipelineRun.Status.COMPLETED);
-        run.setUploadedAt(Instant.parse("2026-10-13T10:00:00Z"));
-        run.setLastEventAt(Instant.parse("2026-10-13T10:05:00Z"));
-        return run;
+        return new PipelineRun(
+                correlationId,
+                "exrates",
+                /* source */ null,
+                /* chunks */ List.of(),
+                /* counters */ null,
+                PipelineRunStatus.COMPLETED,
+                Instant.parse("2026-10-13T10:00:00Z"),
+                /* dispatchedAt */ null,
+                Instant.parse("2026-10-13T10:05:00Z"),
+                /* completedAt */ null);
+    }
+
+    private static PipelineRun sampleRunWithSource(String correlationId, PipelineRun.Source source) {
+        PipelineRun base = sampleRun(correlationId);
+        assertNotNull(source, "source required for this helper");
+        return new PipelineRun(
+                base.correlationId(),
+                base.entity(),
+                source,
+                base.chunks(),
+                base.counters(),
+                base.status(),
+                base.uploadedAt(),
+                base.dispatchedAt(),
+                base.lastEventAt(),
+                base.completedAt());
     }
 
     private static PipelineItem sampleItem(String correlationId, String fileName) {
-        PipelineItem item = new PipelineItem();
-        item.setFileName(fileName);
-        item.setCorrelationId(correlationId);
-        item.setEntity("exrates");
-        item.setStatus(PipelineItem.Status.ACCEPTED);
-        item.setResponseCount(1);
-        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
-        return item;
+        return new PipelineItem(
+                fileName,
+                correlationId,
+                "exrates",
+                /* parsed */ null,
+                /* responses */ List.of(),
+                /* responseCount */ 1,
+                PipelineItemStatus.ACCEPTED,
+                Instant.parse("2026-10-13T10:05:00Z"));
     }
 }

@@ -66,7 +66,7 @@ class PipelineWebSocketIntegrationTest {
     private int port;
 
     @Autowired
-    private PipelineChangeBroadcaster broadcaster;
+    private org.poscompiler.monitor.infra.websocket.PipelineChangeBroadcasterAdapter broadcaster;
 
     @Test
     void handshakeSucceedsAndSubscribeRoutesBroadcastToRunsTopic() throws Exception {
@@ -155,7 +155,7 @@ class PipelineWebSocketIntegrationTest {
     // --- external-health topic ---------------------------------------------------
 
     @Autowired
-    private org.poscompiler.monitor.health.ExternalHealthRegistry registry;
+    private org.poscompiler.monitor.application.ExternalHealthRegistry registry;
 
     @Test
     void subscribeToExternalHealthReceivesSnapshotImmediately() throws Exception {
@@ -190,9 +190,9 @@ class PipelineWebSocketIntegrationTest {
 
             // Fake a transition and emit via the broadcaster directly (bypass the real
             // prober so the test doesn't depend on an actual HTTP server).
-            broadcaster.externalHealthChanged(new org.poscompiler.monitor.health.ExternalEndpointStatus(
+            broadcaster.externalHealthChanged(new org.poscompiler.monitor.core.model.ExternalEndpointStatus(
                     "estate-manager",
-                    org.poscompiler.monitor.health.ExternalEndpointStatus.Status.DOWN,
+                    org.poscompiler.monitor.core.model.ExternalEndpointStatus.Status.DOWN,
                     java.time.Instant.parse("2026-10-15T10:05:00Z"),
                     java.time.Instant.parse("2026-10-15T10:05:00Z")
             ));

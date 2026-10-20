@@ -1,13 +1,10 @@
 package org.poscompiler.monitor.events.worker.messaging;
 
-import org.poscompiler.monitor.persistence.PipelineEventWriter;
-import org.poscompiler.monitor.persistence.PipelineRunService;
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.core.model.IncomingMessage;
+import org.poscompiler.monitor.core.model.PipelineStage;
+import org.poscompiler.monitor.core.port.in.IngestEventUseCase;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
 import org.poscompiler.monitor.pubsub.PubSubMessageHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import org.springframework.stereotype.Component;
 
@@ -19,34 +16,29 @@ import org.springframework.stereotype.Component;
  * this handler is entity-agnostic. Its pair on the response side is
  * {@link WorkerMessagingResponseEventHandler}.
  *
- * <p>After logging, persists the event to {@code pipelineEvents} via
- * {@link PipelineEventWriter} and routes it through {@link PipelineRunService}, which
- * creates/updates the matching {@code pipelineItem} (indexed by {@code x-file-name}) and
- * bumps the {@code counters.parsed} counter on the owning {@code pipelineRun}.
+ * <p>Thin pubsub-to-use-case adapter: translates the framework
+ * {@link PubSubIncomingMessage} to the domain {@link IncomingMessage} and dispatches to
+ * {@link IngestEventUseCase} with the hardcoded stage. Logging + persistence + broadcast
+ * live inside the use case ({@code application.IngestEventService}).
  */
 @Component("workerMessagingRequestEventHandler")
 public class WorkerMessagingRequestEventHandler implements PubSubMessageHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(WorkerMessagingRequestEventHandler.class);
     private static final String LISTENER = "worker-messaging-request";
+    private static final PipelineStage STAGE = PipelineStage.WORKER_MESSAGING_REQUEST;
 
-    private final PipelineEventWriter eventWriter;
-    private final PipelineRunService runService;
+    private final IngestEventUseCase ingestEventUseCase;
 
-    public WorkerMessagingRequestEventHandler(PipelineEventWriter eventWriter, PipelineRunService runService) {
-        this.eventWriter = eventWriter;
-        this.runService = runService;
+    public WorkerMessagingRequestEventHandler(IngestEventUseCase ingestEventUseCase) {
+        this.ingestEventUseCase = ingestEventUseCase;
     }
 
     @Override
     public void handle(PubSubIncomingMessage message) {
-        log.info("worker-messaging-request event: messageId={} publishTime={} attributes={} payloadUtf8={}",
-                message.messageId(),
-                message.publishTime(),
-                message.attributes(),
-                message.payloadAsUtf8());
+        ingestEventUseCase.ingest(toIncomingMessage(message), LISTENER, STAGE);
+    }
 
-        PipelineEvent event = eventWriter.append(message, LISTENER, PipelineStage.WORKER_MESSAGING_REQUEST);
-        runService.apply(event);
+    private static IncomingMessage toIncomingMessage(PubSubIncomingMessage m) {
+        return new IncomingMessage(m.messageId(), m.publishTime(), m.payload(), m.attributes());
     }
 }

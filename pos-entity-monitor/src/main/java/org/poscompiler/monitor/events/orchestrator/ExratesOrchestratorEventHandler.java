@@ -1,13 +1,10 @@
 package org.poscompiler.monitor.events.orchestrator;
 
-import org.poscompiler.monitor.persistence.PipelineEventWriter;
-import org.poscompiler.monitor.persistence.PipelineRunService;
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.core.model.IncomingMessage;
+import org.poscompiler.monitor.core.model.PipelineStage;
+import org.poscompiler.monitor.core.port.in.IngestEventUseCase;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
 import org.poscompiler.monitor.pubsub.PubSubMessageHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import org.springframework.stereotype.Component;
 
@@ -15,38 +12,33 @@ import org.springframework.stereotype.Component;
  * Listener for the orchestator command channel of the {@code exrates} entity.
  * Captures the command the orchestator publishes on its per-entity topic to trigger
  * the worker-parser for {@code exrates} — the missing link between the GCS upload
- * notification and the start of the parser.
+ * notification and the start of the parser. First pilot of the per-entity pattern
+ * {@code orchestrator-<entity>}; the parser's output lands on the entity-agnostic
+ * {@code worker-messaging-request} topic.
  *
- * <p>After logging, persists the event to {@code pipelineEvents} via
- * {@link PipelineEventWriter} and routes it through {@link PipelineRunService}, which
- * creates or updates the {@code pipelineRun} for the {@code x-correlation-id} brought
- * by this event. First pilot of the per-entity pattern {@code orchestrator-<entity>};
- * the parser's output lands on the entity-agnostic {@code worker-messaging-request} topic
- * (see design D2 of the {@code add-monitor-orchestrator-exrates-listener} change).
+ * <p>Thin pubsub-to-use-case adapter: translates the framework
+ * {@link PubSubIncomingMessage} to the domain {@link IncomingMessage} and dispatches to
+ * {@link IngestEventUseCase} with the hardcoded stage. Logging + persistence + broadcast
+ * live inside the use case ({@code application.IngestEventService}).
  */
 @Component("exratesOrchestratorEventHandler")
 public class ExratesOrchestratorEventHandler implements PubSubMessageHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(ExratesOrchestratorEventHandler.class);
     private static final String LISTENER = "orchestrator-exrates";
+    private static final PipelineStage STAGE = PipelineStage.ORCHESTRATOR;
 
-    private final PipelineEventWriter eventWriter;
-    private final PipelineRunService runService;
+    private final IngestEventUseCase ingestEventUseCase;
 
-    public ExratesOrchestratorEventHandler(PipelineEventWriter eventWriter, PipelineRunService runService) {
-        this.eventWriter = eventWriter;
-        this.runService = runService;
+    public ExratesOrchestratorEventHandler(IngestEventUseCase ingestEventUseCase) {
+        this.ingestEventUseCase = ingestEventUseCase;
     }
 
     @Override
     public void handle(PubSubIncomingMessage message) {
-        log.info("orchestrator-exrates event: messageId={} publishTime={} attributes={} payloadUtf8={}",
-                message.messageId(),
-                message.publishTime(),
-                message.attributes(),
-                message.payloadAsUtf8());
+        ingestEventUseCase.ingest(toIncomingMessage(message), LISTENER, STAGE);
+    }
 
-        PipelineEvent event = eventWriter.append(message, LISTENER, PipelineStage.ORCHESTRATOR);
-        runService.apply(event);
+    private static IncomingMessage toIncomingMessage(PubSubIncomingMessage m) {
+        return new IncomingMessage(m.messageId(), m.publishTime(), m.payload(), m.attributes());
     }
 }

@@ -1,13 +1,10 @@
 package org.poscompiler.monitor.events.worker.messaging;
 
-import org.poscompiler.monitor.persistence.PipelineEventWriter;
-import org.poscompiler.monitor.persistence.PipelineRunService;
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.core.model.IncomingMessage;
+import org.poscompiler.monitor.core.model.PipelineStage;
+import org.poscompiler.monitor.core.port.in.IngestEventUseCase;
 import org.poscompiler.monitor.pubsub.PubSubIncomingMessage;
 import org.poscompiler.monitor.pubsub.PubSubMessageHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import org.springframework.stereotype.Component;
 
@@ -17,36 +14,29 @@ import org.springframework.stereotype.Component;
  * worker-messaging consumes) is observed by {@link WorkerMessagingRequestEventHandler};
  * this handler closes the request→response circuit from the monitor's perspective.
  *
- * <p>After logging, persists the event to {@code pipelineEvents} via
- * {@link PipelineEventWriter} and routes it through {@link PipelineRunService}, which
- * dedup-pushes a response onto the matching {@code pipelineItem} (by {@code messageId})
- * and bumps the {@code counters.responded}/{@code counters.accepted} counters on the
- * owning {@code pipelineRun}. If the matching item does not exist yet (response arrived
- * before the parse), it is created in {@code PARSED_PENDING} state.
+ * <p>Thin pubsub-to-use-case adapter: translates the framework
+ * {@link PubSubIncomingMessage} to the domain {@link IncomingMessage} and dispatches to
+ * {@link IngestEventUseCase} with the hardcoded stage. Logging + persistence + broadcast
+ * live inside the use case ({@code application.IngestEventService}).
  */
 @Component("workerMessagingResponseEventHandler")
 public class WorkerMessagingResponseEventHandler implements PubSubMessageHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(WorkerMessagingResponseEventHandler.class);
     private static final String LISTENER = "worker-messaging-response";
+    private static final PipelineStage STAGE = PipelineStage.WORKER_MESSAGING_RESPONSE;
 
-    private final PipelineEventWriter eventWriter;
-    private final PipelineRunService runService;
+    private final IngestEventUseCase ingestEventUseCase;
 
-    public WorkerMessagingResponseEventHandler(PipelineEventWriter eventWriter, PipelineRunService runService) {
-        this.eventWriter = eventWriter;
-        this.runService = runService;
+    public WorkerMessagingResponseEventHandler(IngestEventUseCase ingestEventUseCase) {
+        this.ingestEventUseCase = ingestEventUseCase;
     }
 
     @Override
     public void handle(PubSubIncomingMessage message) {
-        log.info("worker-messaging-response event: messageId={} publishTime={} attributes={} payloadUtf8={}",
-                message.messageId(),
-                message.publishTime(),
-                message.attributes(),
-                message.payloadAsUtf8());
+        ingestEventUseCase.ingest(toIncomingMessage(message), LISTENER, STAGE);
+    }
 
-        PipelineEvent event = eventWriter.append(message, LISTENER, PipelineStage.WORKER_MESSAGING_RESPONSE);
-        runService.apply(event);
+    private static IncomingMessage toIncomingMessage(PubSubIncomingMessage m) {
+        return new IncomingMessage(m.messageId(), m.publishTime(), m.payload(), m.attributes());
     }
 }

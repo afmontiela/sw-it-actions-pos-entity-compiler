@@ -11,10 +11,12 @@ import java.util.Map;
 
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.persistence.model.PipelineEvent;
-import org.poscompiler.monitor.persistence.model.PipelineItem;
-import org.poscompiler.monitor.persistence.model.PipelineRun;
-import org.poscompiler.monitor.persistence.model.PipelineStage;
+import org.poscompiler.monitor.core.model.PipelineEvent;
+import org.poscompiler.monitor.core.model.PipelineItem;
+import org.poscompiler.monitor.core.model.PipelineItemStatus;
+import org.poscompiler.monitor.core.model.PipelineRun;
+import org.poscompiler.monitor.core.model.PipelineRunStatus;
+import org.poscompiler.monitor.core.model.PipelineStage;
 import org.poscompiler.monitor.rest.dto.PipelineEventResponse;
 import org.poscompiler.monitor.rest.dto.PipelineItemResponse;
 import org.poscompiler.monitor.rest.dto.PipelineRunResponse;
@@ -25,44 +27,32 @@ import org.poscompiler.monitor.rest.mapper.PipelineRunMapper;
 /**
  * Pure unit coverage of the three static mappers. No Spring context — mappers are
  * side-effect-free pure functions; a {@code @SpringBootTest} would be overkill.
+ *
+ * <p>Fase 6: inputs are now core {@code record}s (not the legacy {@code persistence.model.*}
+ * {@code @Document} classes); DTO shape is preserved byte-exact.
  */
 class PipelineMappersTest {
 
     @Test
     void mapsFullPipelineRun() {
-        PipelineRun run = new PipelineRun();
-        run.setCorrelationId("cid-123");
-        run.setEntity("exrates");
-        run.setStatus(PipelineRun.Status.COMPLETED);
-        run.setUploadedAt(Instant.parse("2026-10-13T10:00:00Z"));
-        run.setDispatchedAt(Instant.parse("2026-10-13T10:00:10Z"));
-        run.setLastEventAt(Instant.parse("2026-10-13T10:05:00Z"));
-        run.setCompletedAt(Instant.parse("2026-10-13T10:05:00Z"));
+        PipelineRun.Source source = new PipelineRun.Source(
+                "my-bucket", "exrates/tdc.dat.txt", "1", "gcs-msg-1",
+                1024L, "abc123", /* uploadEventId */ null, /* orchestratorEventId */ null);
+        PipelineRun.Chunk chunk = new PipelineRun.Chunk(
+                0, 1, 1, 5, "gs://my-bucket/exrates/tdc.dat.txt", "orch-msg-1");
+        PipelineRun.Counters counters = new PipelineRun.Counters(5, 5, 5, 5);
 
-        PipelineRun.Source source = new PipelineRun.Source();
-        source.setBucket("my-bucket");
-        source.setObjectId("exrates/tdc.dat.txt");
-        source.setGeneration("1");
-        source.setGcsMessageId("gcs-msg-1");
-        source.setSize(1024L);
-        source.setMd5Hash("abc123");
-        run.setSource(source);
-
-        PipelineRun.Chunk chunk = new PipelineRun.Chunk();
-        chunk.setChunkIndex(0);
-        chunk.setTotalChunkCount(1);
-        chunk.setStartLine(1);
-        chunk.setEndLine(5);
-        chunk.setFilePath("gs://my-bucket/exrates/tdc.dat.txt");
-        chunk.setMessageId("orch-msg-1");
-        run.setChunks(List.of(chunk));
-
-        PipelineRun.Counters counters = new PipelineRun.Counters();
-        counters.setExpectedItems(5);
-        counters.setParsed(5);
-        counters.setResponded(5);
-        counters.setAccepted(5);
-        run.setCounters(counters);
+        PipelineRun run = new PipelineRun(
+                "cid-123",
+                "exrates",
+                source,
+                List.of(chunk),
+                counters,
+                PipelineRunStatus.COMPLETED,
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:10Z"),
+                Instant.parse("2026-10-13T10:05:00Z"),
+                Instant.parse("2026-10-13T10:05:00Z"));
 
         PipelineRunResponse response = PipelineRunMapper.toResponse(run);
 
@@ -79,8 +69,17 @@ class PipelineMappersTest {
 
     @Test
     void mapsPipelineRunWithNullSourceAndEmptyChunks() {
-        PipelineRun run = new PipelineRun();
-        run.setCorrelationId("cid-empty");
+        PipelineRun run = new PipelineRun(
+                "cid-empty",
+                /* entity */ null,
+                /* source */ null,
+                /* chunks (null → List.of() by compact constructor) */ null,
+                /* counters */ null,
+                /* status */ null,
+                /* uploadedAt */ null,
+                /* dispatchedAt */ null,
+                /* lastEventAt */ null,
+                /* completedAt */ null);
 
         PipelineRunResponse response = PipelineRunMapper.toResponse(run);
 
@@ -92,26 +91,27 @@ class PipelineMappersTest {
 
     @Test
     void mapsFullPipelineItem() {
-        PipelineItem item = new PipelineItem();
-        item.setFileName("exchangeRate-abc.xml");
-        item.setCorrelationId("cid-1");
-        item.setEntity("exrates");
-        item.setStatus(PipelineItem.Status.ACCEPTED);
-        item.setResponseCount(1);
-        item.setUpdatedAt(Instant.parse("2026-10-13T10:05:00Z"));
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed(
+                "parse-msg-1",
+                "exrates",
+                Instant.parse("2026-10-13T10:04:00Z"),
+                Map.of("fromCurrencyId", "USD", "toCurrencyId", "MXN"),
+                /* eventId */ null);
+        PipelineItem.Response resp = new PipelineItem.Response(
+                "resp-msg-1",
+                Instant.parse("2026-10-13T10:04:30Z"),
+                1,
+                /* eventId */ null);
 
-        PipelineItem.Parsed parsed = new PipelineItem.Parsed();
-        parsed.setMessageId("parse-msg-1");
-        parsed.setModuleName("exrates");
-        parsed.setPublishedAt(Instant.parse("2026-10-13T10:04:00Z"));
-        parsed.setData(Map.of("fromCurrencyId", "USD", "toCurrencyId", "MXN"));
-        item.setParsed(parsed);
-
-        PipelineItem.Response resp = new PipelineItem.Response();
-        resp.setMessageId("resp-msg-1");
-        resp.setPublishedAt(Instant.parse("2026-10-13T10:04:30Z"));
-        resp.setAcceptedCount(1);
-        item.setResponses(List.of(resp));
+        PipelineItem item = new PipelineItem(
+                "exchangeRate-abc.xml",
+                "cid-1",
+                "exrates",
+                parsed,
+                List.of(resp),
+                1,
+                PipelineItemStatus.ACCEPTED,
+                Instant.parse("2026-10-13T10:05:00Z"));
 
         PipelineItemResponse response = PipelineItemMapper.toResponse(item);
 
@@ -123,21 +123,23 @@ class PipelineMappersTest {
 
     @Test
     void mapsFullPipelineEventWithHexId() {
-        ObjectId oid = new ObjectId();
-        PipelineEvent event = new PipelineEvent();
-        event.setId(oid);
-        event.setListener("gcs-upload");
-        event.setStage(PipelineStage.GCS_UPLOAD);
-        event.setMessageId("gcs-msg-1");
-        event.setCorrelationId(null);
-        event.setPayloadRaw("{\"bucket\":\"b\"}");
-        event.setPublishTime(Instant.parse("2026-10-13T10:00:00Z"));
-        event.setReceivedAt(Instant.parse("2026-10-13T10:00:00.100Z"));
-        event.setAttributes(Map.of("eventType", "OBJECT_FINALIZE"));
+        String hex = new ObjectId().toHexString();
+        PipelineEvent event = new PipelineEvent(
+                hex,
+                "gcs-upload",
+                PipelineStage.GCS_UPLOAD,
+                "gcs-msg-1",
+                /* correlationId */ null,
+                /* fileName */ null,
+                /* moduleName */ null,
+                Map.of("eventType", "OBJECT_FINALIZE"),
+                "{\"bucket\":\"b\"}",
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:00.100Z"));
 
         PipelineEventResponse response = PipelineEventMapper.toResponse(event);
 
-        assertEquals(oid.toHexString(), response.id());
+        assertEquals(hex, response.id());
         assertEquals(24, response.id().length());
         assertEquals("GCS_UPLOAD", response.stage());
         assertEquals("gcs-upload", response.listener());
@@ -146,12 +148,19 @@ class PipelineMappersTest {
 
     @Test
     void mapsPipelineEventWithHexFallbackPayload() {
-        PipelineEvent event = new PipelineEvent();
-        event.setId(new ObjectId());
-        event.setListener("worker-messaging-request");
-        event.setStage(PipelineStage.WORKER_MESSAGING_REQUEST);
-        event.setMessageId("m-1");
-        event.setPayloadRaw("0xdeadbeef");
+        String hex = new ObjectId().toHexString();
+        PipelineEvent event = new PipelineEvent(
+                hex,
+                "worker-messaging-request",
+                PipelineStage.WORKER_MESSAGING_REQUEST,
+                "m-1",
+                /* correlationId */ null,
+                /* fileName */ null,
+                /* moduleName */ null,
+                /* attributes */ Map.of(),
+                "0xdeadbeef",
+                /* publishTime */ null,
+                /* receivedAt */ null);
 
         PipelineEventResponse response = PipelineEventMapper.toResponse(event);
 
