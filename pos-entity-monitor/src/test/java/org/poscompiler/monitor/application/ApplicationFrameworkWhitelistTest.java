@@ -93,14 +93,29 @@ import org.junit.jupiter.api.Test;
  */
 class ApplicationFrameworkWhitelistTest {
 
-    private static final Path APPLICATION_ROOT = Path.of(
-            "src/main/java/org/poscompiler/monitor/application");
+    /**
+     * All {@code application/} roots to scan post hex-by-feature full extraction. Each
+     * root is checked independently; aggregated violations are reported together.
+     * Non-existent roots are tolerated.
+     *
+     * <p>Post full extraction there is NO legacy {@code application/} tree at the monitor
+     * root — every bean lives in one of the 3 feature verticals (ingestion, query,
+     * probing). Realtime does not have an application layer (its only logic is in the
+     * infra adapter + ws wire records).
+     */
+    private static final List<Path> APPLICATION_ROOTS = List.of(
+            Path.of("src/main/java/org/poscompiler/monitor/ingestion/application"),
+            Path.of("src/main/java/org/poscompiler/monitor/query/application"),
+            Path.of("src/main/java/org/poscompiler/monitor/probing/application"));
 
     /**
      * Matches forbidden framework imports. The {@code com.fasterxml.jackson.} branch is
      * absent on purpose — Jackson 2.x databind is whitelisted (see javadoc). The
-     * {@code org.poscompiler.monitor.infra.} branch uses a negative lookahead to allow
-     * the two whitelisted infra classes.
+     * {@code org.poscompiler.monitor.probing.infra.} branch uses a negative lookahead to
+     * allow {@code ExternalHealthProperties} + {@code ExternalHealthAutoConfiguration}
+     * (needed by {@code ProbeExternalEndpointService} to read config + reference the
+     * {@code TaskScheduler} bean name constant). All OTHER feature {@code infra/*} imports
+     * remain forbidden — application layers must not reach into infra adapters directly.
      */
     private static final Pattern FORBIDDEN_IMPORT = Pattern.compile(
             "^\\s*import\\s+("
@@ -112,25 +127,32 @@ class ApplicationFrameworkWhitelistTest {
                     + "|tools\\.jackson"
                     + "|jakarta\\.servlet"
                     + "|org\\.springframework\\.web"
-                    + "|org\\.poscompiler\\.monitor\\.infra\\.(?!http\\.ExternalHealth(Properties|AutoConfiguration))"
+                    + "|org\\.poscompiler\\.monitor\\.probing\\.infra\\.(?!ExternalHealth(Properties|AutoConfiguration))"
+                    + "|org\\.poscompiler\\.monitor\\.ingestion\\.infra\\."
+                    + "|org\\.poscompiler\\.monitor\\.query\\.rest\\."
+                    + "|org\\.poscompiler\\.monitor\\.realtime\\.infra\\."
                     + ")\\..+;\\s*$");
 
     @Test
     void application_java_files_must_only_import_whitelisted_framework_packages() throws IOException {
-        List<Path> javaFiles;
-        try (Stream<Path> walk = Files.walk(APPLICATION_ROOT)) {
-            javaFiles = walk
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.toString().endsWith(".java"))
-                    .sorted()
-                    .toList();
+        List<Path> javaFiles = new ArrayList<>();
+        for (Path root : APPLICATION_ROOTS) {
+            if (!Files.exists(root)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(root)) {
+                walk.filter(Files::isRegularFile)
+                        .filter(p -> p.toString().endsWith(".java"))
+                        .sorted()
+                        .forEach(javaFiles::add);
+            }
         }
 
-        // Sanity guard — see javadoc. As of Fase 8: 7 files (5 services + registry +
-        // disabled logger). Floor of 4 leaves room for future consolidation.
+        // Sanity guard — see javadoc. Today: 7 files (1 ingestion + 3 query + 3 probing).
+        // Floor of 4 leaves room for future consolidation.
         assertTrue(javaFiles.size() >= 4,
-                "Expected at least 4 .java files under application/, got " + javaFiles.size()
-                        + ". Did the application/ tree get deleted or substantially emptied?");
+                "Expected at least 4 .java files across application/ roots, got " + javaFiles.size()
+                        + ". Did one of the application/ trees get deleted? Scanned roots: " + APPLICATION_ROOTS);
 
         List<String> violations = new ArrayList<>();
         for (Path javaFile : javaFiles) {

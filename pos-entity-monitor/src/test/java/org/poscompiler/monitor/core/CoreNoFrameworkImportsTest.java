@@ -38,8 +38,21 @@ import org.junit.jupiter.api.Test;
  */
 class CoreNoFrameworkImportsTest {
 
-    private static final Path CORE_ROOT = Path.of(
-            "src/main/java/org/poscompiler/monitor/core");
+    /**
+     * All {@code core/} roots to scan post hex-by-feature full extraction. Each root is
+     * checked independently; aggregated violations are reported together. Non-existent
+     * roots are tolerated (the aggregate floor below guards against accidental deletion
+     * of any single tree).
+     *
+     * <p>Order matters only for cosmetics (determinism of the aggregated violation list):
+     * roots are visited in list order and files within each root are sorted alphabetically.
+     */
+    private static final List<Path> CORE_ROOTS = List.of(
+            Path.of("src/main/java/org/poscompiler/monitor/shared/core"),
+            Path.of("src/main/java/org/poscompiler/monitor/ingestion/core"),
+            Path.of("src/main/java/org/poscompiler/monitor/query/core"),
+            Path.of("src/main/java/org/poscompiler/monitor/probing/core"),
+            Path.of("src/main/java/org/poscompiler/monitor/realtime/core"));
 
     private static final Pattern FORBIDDEN_IMPORT = Pattern.compile(
             "^\\s*import\\s+("
@@ -56,19 +69,23 @@ class CoreNoFrameworkImportsTest {
 
     @Test
     void core_java_files_must_not_import_framework_packages() throws IOException {
-        List<Path> javaFiles;
-        try (Stream<Path> walk = Files.walk(CORE_ROOT)) {
-            javaFiles = walk
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.toString().endsWith(".java"))
-                    .sorted()
-                    .toList();
+        List<Path> javaFiles = new ArrayList<>();
+        for (Path root : CORE_ROOTS) {
+            if (!Files.exists(root)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(root)) {
+                walk.filter(Files::isRegularFile)
+                        .filter(p -> p.toString().endsWith(".java"))
+                        .sorted()
+                        .forEach(javaFiles::add);
+            }
         }
 
-        // Sanity guard — see javadoc. 15 = 7 model + 4 port/out + 4 port/in after Fase 1.
-        assertTrue(javaFiles.size() >= 15,
-                "Expected at least 15 .java files under core/, got " + javaFiles.size()
-                        + ". Did the core/ tree get deleted?");
+        // Sanity guard — see javadoc. Floor at 16 for ~30 current files across 5 roots.
+        assertTrue(javaFiles.size() >= 16,
+                "Expected at least 16 .java files across core/ roots, got " + javaFiles.size()
+                        + ". Did one of the core/ trees get deleted? Scanned roots: " + CORE_ROOTS);
 
         List<String> violations = new ArrayList<>();
         for (Path javaFile : javaFiles) {

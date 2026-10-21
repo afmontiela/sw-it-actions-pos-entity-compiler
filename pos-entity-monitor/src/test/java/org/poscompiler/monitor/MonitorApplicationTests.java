@@ -8,12 +8,12 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 import com.google.cloud.pubsub.v1.Subscriber;
 import com.google.cloud.spring.pubsub.core.subscriber.PubSubSubscriberTemplate;
 import org.junit.jupiter.api.Test;
-import org.poscompiler.monitor.rest.GlobalExceptionHandler;
-import org.poscompiler.monitor.rest.PipelineCorsConfig;
-import org.poscompiler.monitor.rest.PipelineEventsController;
-import org.poscompiler.monitor.rest.PipelineItemsController;
-import org.poscompiler.monitor.rest.PipelineRestProperties;
-import org.poscompiler.monitor.rest.PipelineRunsController;
+import org.poscompiler.monitor.query.rest.GlobalExceptionHandler;
+import org.poscompiler.monitor.query.rest.PipelineCorsConfig;
+import org.poscompiler.monitor.query.rest.PipelineEventsController;
+import org.poscompiler.monitor.query.rest.PipelineItemsController;
+import org.poscompiler.monitor.shared.PipelineRestProperties;
+import org.poscompiler.monitor.query.rest.PipelineRunsController;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * broadcaster adapter under {@code infra.websocket}, and the HTTP probing adapter under
  * {@code infra.http}) that the context wires up; {@code MongoTemplate} is created lazily
  * and does not open a socket at startup.
- * {@link org.poscompiler.monitor.persistence.MongoIndexInitializer} is the only piece
+ * {@link org.poscompiler.monitor.shared.persistence.MongoIndexInitializer} is the only piece
  * that would eagerly connect, and it is disabled here via
  * {@code monitor.persistence.initialize-indexes=false}. The six placeholders in
  * {@code application.yml} ({@code GCP_PROJECT_ID},
