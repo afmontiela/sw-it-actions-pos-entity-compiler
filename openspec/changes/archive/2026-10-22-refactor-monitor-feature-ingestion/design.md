@@ -14,7 +14,13 @@ Verificado por 2 guards automáticos (`CoreNoFrameworkImportsTest` + `Applicatio
 
 **Problema que esta fase atiende**: entender el pipeline de ingestión end-to-end requiere saltar entre 7 packages horizontales (`events/*`, `pubsub/*`, `core/port/in/`, `core/port/out/`, `core/service/`, `application/`, `infra/mongo/*`) y filtrar visualmente los artefactos de otras capabilities. Package-by-feature con hex interno mueve el eje organizativo de "capa técnica" a "capability vertical" — todos los artefactos de ingestion viven juntos bajo `ingestion/*`, con sus propias capas internas (`core/`, `application/`, `infra/`, `inbound/`).
 
-Esta es la **primera** de una serie incremental `refactor-monitor-feature-*`. Scope: `ingestion` + co-prerequisito mínimo (`shared/core/*` para el modelo + repository ports usados también por query). Resto queda hex-by-layer temporalmente.
+Esta es la **primera** de una serie incremental `refactor-monitor-feature-*`. Scope **inicial**: `ingestion` + co-prerequisito mínimo (`shared/core/*` para el modelo + repository ports usados también por query). Resto quedaría hex-by-layer temporalmente para fases futuras `-query`, `-probing`, `-realtime`, `-shared-cleanup`.
+
+### Pivote de scope durante el apply
+
+Tras completar la extracción inicial de `ingestion`, el usuario revisó la estructura y detectó que seguía viendo "exactamente lo mismo" — porque los 3 features restantes (query, probing, realtime) seguían bajo hex-by-layer, mezclados en los packages horizontales legacy. El usuario pivotó explícitamente a scope `all_features_now` + `naming: keep_current`: extraer AHORA los 3 features restantes + mover `pubsub/persistence/util` a `shared/`, consolidando en este mismo change las 4 fases que originalmente iban a ser separadas.
+
+Las decisiones adicionales que resultaron de este pivote están documentadas abajo como D11-D15. Las decisiones D1-D10 del scope inicial siguen válidas y se aplicaron tal cual al vertical de ingestion.
 
 ## Goals
 
@@ -208,7 +214,7 @@ Documentado en el proposal: "se moverán a `shared/{pubsub,persistence,util}/` e
 - `infra/mongo/mapper/` + `infra/mongo/` → eliminar.
 - `events/filestorage/`, `events/orchestrator/`, `events/worker/messaging/`, `events/worker/`, `events/` → eliminar.
 
-Packages que **permanecen** porque todavía tienen contenido:
+Packages que **permanecen** porque todavía tienen contenido (al final del scope inicial — ver D11-D15 que luego los vacían completos):
 - `core/model/` (contiene `ExternalEndpointStatus` — probing feature pendiente).
 - `core/port/in/` (contiene 7 query ports + criteria + PageOf).
 - `core/port/out/` (contiene `DomainEventPublisherPort`, `ExternalEndpointProberPort`, `ProbeOutcome`).
@@ -216,6 +222,102 @@ Packages que **permanecen** porque todavía tienen contenido:
 - `infra/http/` (probing).
 - `infra/websocket/` (realtime).
 - `rest/*`, `ws/*`, `pubsub/*`, `persistence/*`, `util/*` (todos sin tocar).
+
+### D11 — Extracción del feature `query` (post-pivote)
+
+**Problema**: Tras el pivote `all_features_now`, hay que extraer query como vertical slice.
+
+**Decisión**: Nuevo package tree `org.poscompiler.monitor.query.{core,application,rest}`:
+- 3 `QueryPipeline*UseCase` desde `core/port/in/` → `query/core/port/in/`.
+- 3 `QueryPipeline*Service` desde `application/` → `query/application/`.
+- 11 archivos desde `rest/*` (3 controllers + `PipelineRestConfig` + `PipelineCorsConfig` + `GlobalExceptionHandler` + `PipelineRestTestSupport` + 4 dto + 3 mapper) → `query/rest/*`.
+- `PipelineRestProperties` inicialmente movida a `query/rest/` pero luego ascendida a `shared/` (ver D15.3).
+
+**Sub-package `rest/` (no `inbound/`)**: Aunque la convención hex-by-feature canonical para adaptadores de entrada es `inbound/`, se mantuvo `rest/` por 2 razones: (1) `rest/` ya es un nombre reconocible en Spring + ecosistema REST que el equipo asocia inmediatamente con "controllers HTTP"; (2) a diferencia de `ingestion/inbound/` donde hay 4 fuentes distintas de eventos (filestorage, orchestrator, worker-messaging-request, worker-messaging-response), en query sólo hay UN estilo de entrada (HTTP REST), así que el sub-package más específico es más legible.
+
+**Fix crítico detectado durante el apply**: `GlobalExceptionHandler.@RestControllerAdvice(basePackages = ...)` apuntaba a `"org.poscompiler.monitor.rest"` (ubicación legacy). Tras mover a `query/rest/`, el advice ya no matcheaba y 8 tests de controllers fallaban con 500 en lugar de 400/404 (porque las excepciones ya no se traducían al shape REST esperado). Fix: actualizar a `basePackages = "org.poscompiler.monitor.query.rest"`. Documentado en gotcha de AGENTS.md.
+
+**Fix adicional**: 6 static imports a `PipelineRestTestSupport` en tests no fueron cubiertos por el primer regex de bulk-update (el regex buscaba `import X;` pero los static imports son `import static X.Y;`). Se añadió como pattern separado.
+
+### D12 — Extracción del feature `probing` (post-pivote)
+
+**Problema**: Extraer probing como vertical slice.
+
+**Decisión**: Nuevo package tree `org.poscompiler.monitor.probing.{core,application,infra}`:
+- `ExternalEndpointStatus` desde `core/model/` → `probing/core/model/`.
+- `ExternalEndpointProberPort` + `ProbeOutcome` desde `core/port/out/` → `probing/core/port/out/`.
+- `ProbeExternalEndpointService` + `ExternalHealthRegistry` + `ExternalHealthProbingDisabledLogger` desde `application/` → `probing/application/`.
+- `HttpExternalEndpointProberAdapter` + `ExternalHealthProperties` + `ExternalHealthAutoConfiguration` desde `infra/http/` → `probing/infra/`.
+
+**Sub-package `infra/` (no `infra/http/`)**: Aplicando la misma lógica de D7 (ingestion sin `infra/mongo/`): probing hoy sólo tiene UN tipo de outbound (HTTP), no se justifica un sub-package de tecnología. Si en el futuro gana otro outbound (métricas Prometheus, por ejemplo), se introduce `infra/http/` + `infra/metrics/` en ese momento.
+
+### D13 — Extracción del feature `realtime` (post-pivote)
+
+**Problema**: Extraer realtime como vertical slice.
+
+**Decisión**: Nuevo package tree `org.poscompiler.monitor.realtime.{infra,ws}` (sin `core/` ni `application/` propios — el core es compartido vía `shared/core/port/out/DomainEventPublisherPort` que realtime implementa):
+- 2 archivos desde `infra/websocket/` (`PipelineChangeBroadcasterAdapter` + `WebSocketSessionRegistry`) → `realtime/infra/`.
+- 9 archivos desde `ws/` (handler + config + interceptor + disabled logger + properties + 3 wire-format records + 1 pipeline-change event) → `realtime/ws/`.
+
+**Sub-package `ws/` (no `inbound/`)**: Mismo razonamiento de D11 — `ws/` es nombre reconocible, y realtime tiene UN estilo de entrada (WebSocket raw, sin SockJS/STOMP), así que el sub-package más específico es más legible que un `inbound/` genérico.
+
+**Realtime es consumer, no publisher**: El vertical no publica eventos de dominio — sólo los consume via `PipelineChangeBroadcasterAdapter implements DomainEventPublisherPort` y los fan-out a sesiones WS. Por eso no necesita `core/service/` ni `application/*Service.java` propios. El flujo lógico es `shared.DomainEventPublisherPort → realtime.infra.PipelineChangeBroadcasterAdapter → realtime.ws.sesiones`.
+
+### D14 — Consolidación `shared/` (reemplaza fase `-shared-cleanup`)
+
+**Problema**: Tras extraer los 4 features, `pubsub/*`, `persistence/*`, `util/*` quedan huérfanos en el root — son infra cross-feature usada por ingestion (via sus adapters Mongo + handlers) + query (via los repos legacy) + probing (via timestamp util en algunos escenarios).
+
+**Decisión**: Mover los 3 trees a `shared/` en este mismo change:
+- `pubsub/*` (5 archivos: `PubSubMessageHandler`, `PubSubIncomingMessage`, `PubSubListenersProperties`, `PubSubListenerRegistrar`, `PubSubAutoConfiguration`) → `shared/pubsub/`.
+- `persistence/*` + `persistence/model/*` (9 archivos: 4 `@Document`, 3 Spring Data repos, `MongoIndexInitializer`, `PipelineProjectionConfig`) → `shared/persistence/` + `shared/persistence/model/`.
+- `util/*` (4 archivos: `TimestampNormalizer`, `NormalizedTimestamp`, `TimestampsProperties`, `TimestampsAutoConfiguration`) → `shared/util/`.
+
+**Razonamiento del timing**: El scope inicial (D5) difería este move a una fase futura `-shared-cleanup` porque mover ahora requeriría actualizar imports en query/probing/realtime tests y los auto-configs — fuera del scope `ingestion only`. Pero bajo scope `all_features_now`, esos imports se actualizan de todas formas (porque ya se están tocando esos features), así que mover `pubsub/persistence/util` en el mismo pase elimina churn redundante y deja el root limpio en una sola iteración.
+
+### D15 — Moves cross-feature detectados por los boundary guards
+
+**Problema**: Al correr los 3 nuevos boundary guards por primera vez (query/probing/realtime), surgieron 3 violaciones legítimas. Cada una indica que un artefacto estaba mal ubicado — no es un bug del guard sino un hallazgo de arquitectura.
+
+**Decisión**: Mover los 3 artefactos a `shared/`:
+
+#### 15.1 — `DomainEventPublisherPort`: `realtime/core/port/out/` → `shared/core/port/out/`
+
+**Violación**: `probing.application.ProbeExternalEndpointService:12 -> import realtime.core.port.out.DomainEventPublisherPort`.
+
+**Diagnóstico**: El port tiene **2 publishers** y **1 consumer**:
+- Publishers: `ingestion.application.IngestEventService` (emite `run.created`/`run.updated`/`item.updated` cuando Mongo confirma writes); `probing.application.ProbeExternalEndpointService` (emite `external-health.changed` cuando un endpoint externo transita UP↔DOWN).
+- Consumer: `realtime.infra.PipelineChangeBroadcasterAdapter implements DomainEventPublisherPort` (fan-out a sesiones WS).
+
+Vivir en `realtime/core/port/out/` violaba la boundary de probing (probing no debe importar de realtime). Vivir en `shared/core/port/out/` refleja la realidad: es un contrato cross-feature que realtime **implementa** pero que no es exclusivo de realtime.
+
+**Trade-off resuelto**: La co-propiedad temporal documentada en D4 (ingestion ↔ realtime) se amplió a tri-ownership (ingestion + probing + realtime) y la ubicación final en `shared/` lo refleja.
+
+#### 15.2 — `PipelineRunNotFoundException`: `ingestion/core/service/` → `shared/core/service/`
+
+**Violación**: 3 archivos en `query/*` importaban `ingestion.core.service.PipelineRunNotFoundException`:
+- `query.application.QueryPipelineRunService:13`
+- `query.core.port.in.QueryPipelineRunUseCase:10`
+- `query.rest.PipelineRunsController:12`
+
+**Diagnóstico**: La excepción se lanza desde `ingestion.core.service.PipelineProjection` cuando una proyección busca un run por `correlationId` y no lo encuentra — pero también la captura `query` cuando el controller `/api/pipeline/runs/{cid}` busca un run inexistente (el controller delega al servicio, el servicio busca via el repository port, no la encuentra, lanza la excepción, y `GlobalExceptionHandler` la traduce a HTTP 404).
+
+Es una **excepción de dominio compartida**, no exclusiva de ingestion. Vivir en `ingestion/core/service/` violaba la boundary de query.
+
+#### 15.3 — `PipelineRestProperties`: `query/rest/` → `shared/`
+
+**Violación**: 2 archivos en `realtime/ws/` importaban `query.rest.PipelineRestProperties`:
+- `realtime.ws.PipelineWebSocketConfig:5`
+- `realtime.ws.PipelineWebSocketOriginInterceptor:6`
+
+**Diagnóstico**: La propiedad `monitor.api.cors-origins` gobierna 2 cosas simultáneamente:
+- CORS allow-list de los endpoints REST (query) para `/api/pipeline/**`.
+- Validación de `Origin` del handshake WebSocket (realtime) para `/ws/pipeline`.
+
+Esto se decidió deliberadamente en el change `add-monitor-realtime-websocket` (design D6 de ese change) para que una sola env var `MONITOR_API_CORS_ORIGINS` configure ambos — no tiene sentido forzar al operador a mantener 2 listas sincronizadas. Por lo tanto, las properties son **config shared**, no exclusiva de query. Vivir en `query/rest/` violaba la boundary de realtime.
+
+**Trade-off**: El nombre `PipelineRestProperties` queda ligeramente desalineado (ya no sólo gobierna REST), pero renombrarlo a algo como `MonitorApiProperties` requeriría tocar el `@ConfigurationProperties("monitor.api")` + todos los imports + el `.env.example` + la documentación. Se dejó el nombre por minimizar churn; la mejora cosmética se difiere a un follow-up opcional.
+
+**Patrón común a los 3 hallazgos**: cada violación detectada por un boundary guard reveló un acoplamiento cross-feature que habría pasado desapercibido en una revisión manual. Los 3 moves fueron a `shared/*` (ninguno fue inter-feature), confirmando que `shared/` es el bucket correcto para contratos cross-cutting.
 
 ## Risks
 
@@ -280,9 +382,9 @@ Packages que **permanecen** porque todavía tienen contenido:
 
 ## Follow-ups
 
-- **Fase futura `refactor-monitor-feature-query`**: extraer `query` como vertical slice con capas internas. Mueve `core/port/in/{EventListCriteria, ItemListCriteria, PageOf, QueryPipeline*UseCase, RunListCriteria}` → `query/core/port/in/*`; `application/QueryPipeline*Service` → `query/application/*`; `rest/*` → `query/inbound/*` o `query/rest/*` (decidir estilo en esa fase). Guard `QueryFeatureBoundaryTest`.
-- **Fase futura `refactor-monitor-feature-probing`**: extraer `probing`. Mueve `core/model/ExternalEndpointStatus` + `core/port/out/{ExternalEndpointProberPort, ProbeOutcome}` → `probing/core/*`; `application/{ProbeExternalEndpointService, ExternalHealthRegistry, ExternalHealthProbingDisabledLogger}` → `probing/application/*`; `infra/http/*` → `probing/infra/*`. Guard `ProbingFeatureBoundaryTest`.
-- **Fase futura `refactor-monitor-feature-realtime`**: extraer `realtime`. Mueve `core/port/out/DomainEventPublisherPort` → `shared/core/port/out/*` (ya es co-propiedad); `infra/websocket/*` → `realtime/infra/*`; `ws/*` → `realtime/inbound/*` + `realtime/wire/*`. Guard `RealtimeFeatureBoundaryTest`.
-- **Fase futura `refactor-monitor-feature-shared-cleanup`**: mover `pubsub/*` → `shared/pubsub/*`, `persistence/*` → `shared/persistence/*`, `util/*` → `shared/util/*`. Después de esta fase, el root `org.poscompiler.monitor` solo contiene `MonitorApplication.java` + los 4 verticales (`ingestion`, `query`, `probing`, `realtime`) + `shared`. Zero paquetes legacy.
-- **Post-serie (opcional)**: evaluar introducir `AbstractFeatureBoundaryTest` compartido entre los 4 guards de feature (DRY del regex-walker). Hoy la duplicación es tolerable (4 guards × ~130 LOC); si crece el número de features, consolidar.
-- **Post-serie (opcional)**: evaluar split a módulos Maven separados (ingestion-module, query-module, etc.) si se materializa necesidad de deploy independiente. Hoy single-module es suficiente.
+Las 4 fases que originalmente iban a ser separadas (`-query`, `-probing`, `-realtime`, `-shared-cleanup`) **fueron absorbidas por este mismo change** tras el pivote de scope documentado arriba. Todas completadas. Follow-ups restantes:
+
+- **Opcional**: renombrar `shared.PipelineRestProperties` → `shared.MonitorApiProperties` (D15.3 — el nombre `*RestProperties` ya no refleja que también gobierna el handshake WS). Requiere actualizar el `@ConfigurationProperties("monitor.api")` + ~5 imports + 1 línea en `.env.example`. Pure cosmético.
+- **Opcional**: evaluar introducir `AbstractFeatureBoundaryTest` compartido entre los 4 guards de feature (DRY del regex-walker). Hoy la duplicación es tolerable (4 guards × ~130 LOC); si crece el número de features, consolidar.
+- **Opcional**: evaluar split a módulos Maven separados (`ingestion-module`, `query-module`, etc.) si se materializa necesidad de deploy independiente. Hoy single-module es suficiente.
+- **Opcional**: validación de robustez para los 3 nuevos boundary guards (query/probing/realtime). Ya está hecho para `IngestionFeatureBoundaryTest` (tasks 9.5); los otros 3 están probados implícitamente porque efectivamente detectaron 3 violaciones legítimas (D15.1-3) y las reportaron con enum, pero sería bueno automatizar o documentar manualmente la validación de robustez de cada uno.

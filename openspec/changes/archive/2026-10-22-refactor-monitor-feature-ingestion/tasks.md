@@ -1,5 +1,7 @@
 # Tasks
 
+> **Nota de scope ampliado**: El change arrancó con los grupos 1-11 cubriendo únicamente la extracción de `ingestion`. Tras completar esos grupos, el usuario pivotó explícitamente a scope `all_features_now`: extraer también query/probing/realtime + consolidar pubsub/persistence/util a shared/ en el mismo change (ver `design.md` sección "Pivote de scope"). Los grupos 12-16 abajo capturan ese trabajo adicional, todos marcados completados retrospectivamente.
+
 ## 1. Preparación
 
 - [x] 1.1 Confirmar que `refactor-monitor-hex-08-cleanup-verify` está `✓ Complete` (prerequisito inmediato — provee la línea base hex-by-layer que vamos a refactorizar).
@@ -165,3 +167,70 @@ Al correr el guard por primera vez, surgieron 6 violaciones (3 adapters × 2 imp
 - [x] 11.6 `openspec validate refactor-monitor-feature-ingestion --strict` → esperado "valid". **✓ valid**.
 - [x] 11.7 Rellenar la sección "Verificación" del `proposal.md` con los pins reales. **✓ tabla con 11 rows + sub-sección "Hallazgo arquitectónico 9.6"**.
 - [x] 11.8 Marcar la fase como completada → listo para archivado tras aprobación del user. **✓ todos los 76 tasks marcados `[x]`; listo para `/opsx-archive refactor-monitor-feature-ingestion`**.
+
+## 12. Grupo 12 — Extracción del feature `query` (post-pivote `all_features_now`)
+
+- [x] 12.1 Crear directorios: `pos-entity-monitor/src/main/java/org/poscompiler/monitor/query/{core/port/in,application,rest/{dto,mapper}}/`.
+- [x] 12.2 `git mv` de los 3 use cases: `core/port/in/QueryPipeline{Run,Item,Event}UseCase.java` → `query/core/port/in/`.
+- [x] 12.3 `git mv` de los 3 services: `application/QueryPipeline{Run,Item,Event}Service.java` → `query/application/`.
+- [x] 12.4 `git mv` de 11 archivos de `rest/*`: 3 controllers + `PipelineRestConfig` + `PipelineCorsConfig` + `GlobalExceptionHandler` + `PipelineRestTestSupport` + `PipelineRestProperties` + 4 dto + 3 mapper → `query/rest/*`. (`PipelineRestProperties` será ascendida después a `shared/` en D15.3 — grupo 16.)
+- [x] 12.5 Actualizar `package` statements de los 17 archivos movidos (3 ports + 3 services + 11 rest).
+- [x] 12.6 Bulk-update de ~20 imports consumidores: pattern `org.poscompiler.monitor.(core.port.in|application|rest(.dto|.mapper)?)` → `org.poscompiler.monitor.query.$1`.
+- [x] 12.7 **Fix crítico**: actualizar `@RestControllerAdvice(basePackages = ...)` de `GlobalExceptionHandler` de `"org.poscompiler.monitor.rest"` a `"org.poscompiler.monitor.query.rest"`. **Sin este fix, 8 tests fallan con 500 en vez de 400/404** porque el advice ya no matchea los controllers movidos.
+- [x] 12.8 Añadir pattern para static imports: `org.poscompiler.monitor.rest.PipelineRestTestSupport` → `org.poscompiler.monitor.query.rest.PipelineRestTestSupport` (6 test files afectados; el primer regex sólo cubría `import X;` no `import static X.Y;`).
+- [x] 12.9 Mover tests correspondientes: ~14 tests → `test/query/*` + actualizar packages.
+- [x] 12.10 `mvn test` → esperado verde (322/0/8 tras incluir los nuevos boundary tests de más adelante). **✓ 322/0/8**.
+
+## 13. Grupo 13 — Extracción del feature `probing`
+
+- [x] 13.1 Crear directorios: `pos-entity-monitor/src/main/java/org/poscompiler/monitor/probing/{core/model,core/port/out,application,infra}/`.
+- [x] 13.2 `git mv ExternalEndpointStatus.java`: `core/model/` → `probing/core/model/`.
+- [x] 13.3 `git mv ExternalEndpointProberPort.java` + `ProbeOutcome.java`: `core/port/out/` → `probing/core/port/out/`.
+- [x] 13.4 `git mv` de 3 beans de application: `ProbeExternalEndpointService.java`, `ExternalHealthRegistry.java`, `ExternalHealthProbingDisabledLogger.java` → `probing/application/`.
+- [x] 13.5 `git mv` de 3 archivos infra: `HttpExternalEndpointProberAdapter.java`, `ExternalHealthProperties.java`, `ExternalHealthAutoConfiguration.java` desde `infra/http/` → `probing/infra/` (sin sub-package `http/`, aplicando D12).
+- [x] 13.6 Actualizar `package` statements de los 9 archivos movidos.
+- [x] 13.7 Bulk-update de ~17 imports consumidores.
+- [x] 13.8 Mover ~4 tests a `test/probing/*` + actualizar packages.
+- [x] 13.9 `mvn test` → verde.
+
+## 14. Grupo 14 — Extracción del feature `realtime`
+
+- [x] 14.1 Crear directorios: `pos-entity-monitor/src/main/java/org/poscompiler/monitor/realtime/{core/port/out,infra,ws}/`.
+- [x] 14.2 `git mv DomainEventPublisherPort.java`: `core/port/out/` → `realtime/core/port/out/`. (Ubicación provisional; en D15.1 asciende a `shared/core/port/out/`.)
+- [x] 14.3 `git mv` 2 archivos: `PipelineChangeBroadcasterAdapter.java` + `WebSocketSessionRegistry.java` desde `infra/websocket/` → `realtime/infra/`.
+- [x] 14.4 `git mv` 9 archivos de `ws/*`: `PipelineWebSocketHandler`, `PipelineWebSocketConfig`, `PipelineWebSocketOriginInterceptor`, `PipelineWebSocketDisabledLogger`, `PipelineWsProperties`, 3 wire-format records (`PipelineChangeEvent`, `ExternalHealthChangedEvent`, `ExternalHealthSnapshotEvent`) + `ExternalEndpointNode` → `realtime/ws/`.
+- [x] 14.5 Actualizar `package` statements de los 12 archivos movidos.
+- [x] 14.6 Bulk-update de ~16 imports consumidores.
+- [x] 14.7 Mover ~8 tests a `test/realtime/*` + actualizar packages.
+- [x] 14.8 `mvn test` → verde.
+
+## 15. Grupo 15 — Consolidación `shared/{pubsub,persistence,util}` (reemplaza fase `-shared-cleanup`)
+
+- [x] 15.1 Crear directorios: `pos-entity-monitor/src/main/java/org/poscompiler/monitor/shared/{pubsub,persistence/model,util}/`.
+- [x] 15.2 `git mv` de 5 archivos `pubsub/*` → `shared/pubsub/`: `PubSubMessageHandler`, `PubSubIncomingMessage`, `PubSubListenersProperties`, `PubSubListenerRegistrar`, `PubSubAutoConfiguration`.
+- [x] 15.3 `git mv` de 9 archivos `persistence/*` + `persistence/model/*` → `shared/persistence/` + `shared/persistence/model/`: 4 `@Document`, 3 Spring Data repos, `MongoIndexInitializer`, `PipelineProjectionConfig`, `PipelineEventWriter`.
+- [x] 15.4 `git mv` de 4 archivos `util/*` → `shared/util/`: `TimestampNormalizer`, `NormalizedTimestamp`, `TimestampsProperties`, `TimestampsAutoConfiguration`.
+- [x] 15.5 Actualizar `package` statements de los 18 archivos movidos.
+- [x] 15.6 Bulk-update de ~28 imports consumidores (afecta ingestion, query, probing, realtime, tests, autoconfig).
+- [x] 15.7 Mover 4 tests a `test/shared/{pubsub,persistence}/*` + actualizar packages.
+- [x] 15.8 `mvn test` → verde.
+
+## 16. Grupo 16 — Moves cross-feature detectados por los nuevos boundary guards (D15)
+
+- [x] 16.1 Crear 3 nuevos boundary guards: `QueryFeatureBoundaryTest`, `ProbingFeatureBoundaryTest`, `RealtimeFeatureBoundaryTest` (mismo patrón que `IngestionFeatureBoundaryTest`, cada uno con regex deny-list de los otros features).
+- [x] 16.2 Correr `mvn test` → esperado **3 failures** (una por cada guard nuevo, legítimas — ver diagnóstico abajo).
+- [x] 16.3 **D15.1 — `DomainEventPublisherPort`**: `git mv realtime/core/port/out/DomainEventPublisherPort.java` → `shared/core/port/out/`. Actualizar `package` + bulk-update de imports consumidores (3 archivos: `IngestEventService`, `ProbeExternalEndpointService`, `PipelineChangeBroadcasterAdapter`).
+- [x] 16.4 **D15.2 — `PipelineRunNotFoundException`**: `git mv ingestion/core/service/PipelineRunNotFoundException.java` → `shared/core/service/`. Actualizar `package` + bulk-update de imports consumidores (4 archivos: `PipelineProjection`, `QueryPipelineRunService`, `QueryPipelineRunUseCase`, `PipelineRunsController`).
+- [x] 16.5 **D15.3 — `PipelineRestProperties`**: `git mv query/rest/PipelineRestProperties.java` → `shared/` + mover también el test. Actualizar `package` + bulk-update de imports consumidores (5 archivos: `PipelineCorsConfig`, `PipelineEventsController`, `PipelineRunsController`, `PipelineRestConfig`, `PipelineItemsController`) + añadir imports explícitos (antes eran "sin FQN" por vivir en el mismo package).
+- [x] 16.6 Simplificar `IngestionFeatureBoundaryTest`: eliminar la excepción `(?!core\.port\.out\.DomainEventPublisherPort)` del regex deny-list — el port ya migró a `shared/`, el regex ya es un bloque limpio `query/|probing/|realtime/`.
+- [x] 16.7 Adaptar `CoreNoFrameworkImportsTest` a escanear 5 roots (`shared/core/` + `ingestion/core/` + `query/core/` + `probing/core/` + `realtime/core/`).
+- [x] 16.8 Adaptar `ApplicationFrameworkWhitelistTest` a escanear 3 roots (`ingestion/application/` + `query/application/` + `probing/application/`).
+- [x] 16.9 `mvn test` → esperado **322/0/8 verde**. **✓ 322 tests / 0 failures / 0 errors / 8 skipped — BUILD SUCCESS**.
+- [x] 16.10 Verificación visual del estado final del root: `Get-ChildItem org/poscompiler/monitor -Directory` → debe listar exactamente `ingestion/`, `query/`, `probing/`, `realtime/`, `shared/` + `MonitorApplication.java`. **✓ confirmado — zero paquetes legacy residuales**.
+
+## 17. Grupo 17 — Actualización retrospectiva de artefactos del change
+
+- [x] 17.1 Actualizar `proposal.md`: añadir nota de scope ampliado al tope, extender "What Changes" con secciones 8-14 (query, probing, realtime, shared-cleanup, cross-feature moves, boundary guards, estado final del root), actualizar "Impact" con conteos reales, actualizar tabla "Verificación" con pins reales de 322 tests + 4 guards.
+- [x] 17.2 Actualizar `design.md`: añadir sección "Pivote de scope durante el apply" al Context, añadir D11-D15 (query/probing/realtime extraction + shared cleanup + 3 moves cross-feature), actualizar Follow-ups (marcar las 4 fases futuras como absorbidas).
+- [x] 17.3 Actualizar `tasks.md`: añadir nota al tope + grupos 12-16 con tasks completadas.
+- [x] 17.4 `openspec validate refactor-monitor-feature-ingestion --strict` → esperado `valid`.
