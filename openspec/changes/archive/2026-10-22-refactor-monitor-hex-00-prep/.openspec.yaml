@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-10-16
+skip_specs: true
+goal: "Producir 3 hallazgos accionables: (1) necesidad de StageClassifier, (2)
+  blast radius de los @Document fuera de rest/ws, (3) inventario de los 174
+  tests categorizados por capa"
