@@ -1,13 +1,16 @@
-import { Routes, Route, useLocation } from "react-router-dom";
+import { Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import type { PropsWithChildren } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { NotFound } from "@/components/layout/NotFound";
+import { HomePage } from "@/app/HomePage";
 import { RunsDashboard } from "@/features/runs/RunsDashboard";
 import { RunDetail } from "@/features/runs/RunDetail";
 import { ItemDetail } from "@/features/items/ItemDetail";
 import { EventsExplorer } from "@/features/events/EventsExplorer";
 import { EventDetail } from "@/features/events/EventDetail";
+import { IngestionLandingPage } from "@/features/ingestion/IngestionLandingPage";
+import { EntityIngestionPage } from "@/features/ingestion/EntityIngestionPage";
 import { fadeIn } from "@/theme/motion";
 
 /**
@@ -34,21 +37,56 @@ export function AppRoutes() {
   return (
     <Routes location={location}>
       <Route path="/" element={<AppShell />}>
+        {/* === Root: HomePage con 2 hero cards === */}
         <Route
           index
           element={
             <AnimatePresence mode="wait">
-              <RouteTransition key="runs">
+              <RouteTransition key="home">
+                <HomePage />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+
+        {/* === Ingesta Manual (nueva sección) === */}
+        <Route
+          path="ingestion"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="ingestion-landing">
+                <IngestionLandingPage />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+        <Route
+          path="ingestion/:entity"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="ingestion-entity">
+                <EntityIngestionPage />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+
+        {/* === Monitoreo (rebase bajo /monitoring/*) === */}
+        <Route
+          path="monitoring"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="monitoring-runs">
                 <RunsDashboard />
               </RouteTransition>
             </AnimatePresence>
           }
         />
         <Route
-          path="runs/:correlationId"
+          path="monitoring/runs/:correlationId"
           element={
             <AnimatePresence mode="wait">
-              <RouteTransition key="run-detail">
+              <RouteTransition key="monitoring-run-detail">
                 <RunDetail />
               </RouteTransition>
             </AnimatePresence>
@@ -62,20 +100,20 @@ export function AppRoutes() {
          * cae silenciosamente al `*` → NotFound.
          */}
         <Route
-          path="items/:fileName"
+          path="monitoring/items/:fileName"
           element={
             <AnimatePresence mode="wait">
-              <RouteTransition key="item-detail">
+              <RouteTransition key="monitoring-item-detail">
                 <ItemDetail />
               </RouteTransition>
             </AnimatePresence>
           }
         />
         <Route
-          path="events"
+          path="monitoring/events"
           element={
             <AnimatePresence mode="wait">
-              <RouteTransition key="events">
+              <RouteTransition key="monitoring-events">
                 <EventsExplorer />
               </RouteTransition>
             </AnimatePresence>
@@ -87,17 +125,73 @@ export function AppRoutes() {
          * no requiere consideraciones extra.
          */}
         <Route
-          path="events/:eventId"
+          path="monitoring/events/:eventId"
           element={
             <AnimatePresence mode="wait">
-              <RouteTransition key="event-detail">
+              <RouteTransition key="monitoring-event-detail">
                 <EventDetail />
               </RouteTransition>
             </AnimatePresence>
           }
         />
+
+        {/*
+         * === Redirects de retrocompat ===
+         * Los deep-links viejos (`/runs/:cid`, `/items/:fileName`, `/events`,
+         * `/events/:eventId`) siguen funcionando mediante un redirect a la
+         * nueva ruta `/monitoring/...`. Preservamos la querystring para que
+         * los filtros de `/events?correlationId=xxx` sobrevivan.
+         *
+         * Se mantendrán al menos 1 release antes de evaluar remover; cuando
+         * se remuevan, estos 4 bloques desaparecen y los links viejos caen
+         * al 404 estándar. Documentado en el AGENTS.md.
+         */}
+        <Route
+          path="runs/:correlationId"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
+        <Route
+          path="items/:fileName"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
+        <Route
+          path="events"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
+        <Route
+          path="events/:eventId"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
+
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );
+}
+
+/**
+ * Redirecciona `/<rest>` → `/<prefix><rest>` conservando querystring.
+ * Útil para los 4 redirects legacy sin repetir boilerplate.
+ *
+ * Export para test unitario del contrato (pure helper abajo).
+ */
+export function RedirectWithPathPrefix({ prefix }: { prefix: string }) {
+  const location = useLocation();
+  const newPath = buildPrefixedRedirect(prefix, location.pathname, location.search);
+  return <Navigate to={newPath} replace />;
+}
+
+/**
+ * Helper puro para construir el redirect target. Separado del componente
+ * para que los unit tests (vitest env=node) puedan afirmar la shape sin
+ * montar React Router.
+ */
+export function buildPrefixedRedirect(
+  prefix: string,
+  pathname: string,
+  search: string,
+): string {
+  const cleanPrefix = prefix.replace(/\/$/, "");
+  const cleanPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  return `${cleanPrefix}${cleanPath}${search}`;
 }

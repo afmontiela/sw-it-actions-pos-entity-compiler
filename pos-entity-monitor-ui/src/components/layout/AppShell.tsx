@@ -27,7 +27,7 @@ type NavItem = {
 const navItems: NavItem[] = [
   {
     to: "/",
-    label: "Runs",
+    label: "Inicio",
     end: true,
     icon: (
       <svg
@@ -46,9 +46,10 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    to: "/events",
-    label: "Events",
+    to: "/ingestion",
+    label: "Ingesta Manual",
     icon: (
+      // Upload cloud icon — contrasta visualmente con el monitoreo.
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 24 24"
@@ -59,8 +60,31 @@ const navItems: NavItem[] = [
         strokeLinejoin="round"
         className="h-5 w-5"
       >
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <path d="M7 9h10M7 13h10M7 17h6" />
+        <path d="M17 18a4 4 0 0 0-.9-7.9A5 5 0 0 0 6 10a5 5 0 0 0 .6 10H17z" />
+        <path d="M12 12v8" />
+        <path d="M8 16l4-4 4 4" />
+      </svg>
+    ),
+  },
+  {
+    to: "/monitoring",
+    label: "Monitoreo",
+    icon: (
+      // Grid/dashboard icon.
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-5 w-5"
+      >
+        <rect x="3" y="3" width="7" height="9" rx="1.5" />
+        <rect x="14" y="3" width="7" height="5" rx="1.5" />
+        <rect x="14" y="12" width="7" height="9" rx="1.5" />
+        <rect x="3" y="16" width="7" height="5" rx="1.5" />
       </svg>
     ),
   },
@@ -127,11 +151,11 @@ export function AppShell() {
         <header className="sticky top-0 z-10 border-b border-border-contrast-soft bg-background/80 backdrop-blur-xl">
           <div className="flex h-16 items-center justify-between px-6 lg:px-8">
             <div className="flex flex-col leading-tight">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-primary">
-                monitor
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-primary-light">
+                POS Entity
               </span>
               <span className="text-lg font-bold tracking-tight text-foreground">
-                Pipeline Dashboard
+                Compiler &amp; Monitor
               </span>
             </div>
             <div className="flex items-center gap-3">

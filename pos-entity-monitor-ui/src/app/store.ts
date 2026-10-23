@@ -1,6 +1,7 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { setupListeners } from "@reduxjs/toolkit/query";
 import { apiSlice } from "@/api/apiSlice";
+import { entityCompilerApi } from "@/api/entityCompiler";
 import { externalHealthReducer } from "@/features/externalHealth/externalHealthSlice";
 import { realtimeReducer } from "@/features/realtime/realtimeSlice";
 import { toastReducer } from "@/features/toast/toastSlice";
@@ -8,12 +9,15 @@ import { toastReducer } from "@/features/toast/toastSlice";
 export const store = configureStore({
   reducer: {
     [apiSlice.reducerPath]: apiSlice.reducer,
+    [entityCompilerApi.reducerPath]: entityCompilerApi.reducer,
     toasts: toastReducer,
     realtime: realtimeReducer,
     externalHealth: externalHealthReducer,
   },
   middleware: (getDefaultMiddleware) =>
-    getDefaultMiddleware().concat(apiSlice.middleware),
+    getDefaultMiddleware()
+      .concat(apiSlice.middleware)
+      .concat(entityCompilerApi.middleware),
 });
 
 /**
