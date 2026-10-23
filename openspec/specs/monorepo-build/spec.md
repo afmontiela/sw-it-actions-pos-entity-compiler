@@ -64,20 +64,6 @@ El módulo `entity-compiler` SHALL preservar sin cambios observables el comporta
 - **WHEN** el nuevo `entity-compiler` se arranca sin `API_ENACTOR_URL` disponible
 - **THEN** falla el arranque de Spring con `Could not resolve placeholder 'API_ENACTOR_URL'` (idéntico al comportamiento previo)
 
-### Requirement: pos-entity-monitor existe como esqueleto Spring Boot vacío
-
-El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 válida que **sólo contiene** una clase `@SpringBootApplication` con su `main`, un `application.yml` con el puerto por defecto, y los metadatos de Maven. SHALL NO declarar dependencias de dominio (sin Pub/Sub, sin cliente HTTP a otros servicios), SHALL NO exponer endpoints de dominio propios y SHALL NO contener lógica funcional de monitoreo. Su única garantía observable es que el proceso arranca y termina limpiamente.
-
-#### Scenario: El fat-JAR arranca sin errores
-- **WHEN** se ejecuta `java -jar pos-entity-monitor/target/pos-entity-monitor-<version>.jar` sin variables de entorno adicionales
-- **THEN** Spring Boot inicializa el contexto correctamente
-- **AND** el proceso queda escuchando en el puerto configurado (por defecto `8081`)
-- **AND** termina con exit code 0 al enviarle SIGINT / Ctrl+C
-
-#### Scenario: No expone endpoints de dominio
-- **WHEN** se enumeran las rutas HTTP del servicio arrancado
-- **THEN** no hay controllers de dominio registrados por este módulo (sólo las rutas que Spring Boot u otros starters pre-registren por defecto)
-
 ### Requirement: entity-compiler y pos-entity-monitor son independientes en runtime
 
 Los módulos `entity-compiler` y `pos-entity-monitor` SHALL ser desplegables, arrancables y testeables de forma independiente. Ninguno de los dos SHALL declarar al otro como dependencia Maven, ni compartir beans de Spring, ni compartir configuración en tiempo de ejecución.
