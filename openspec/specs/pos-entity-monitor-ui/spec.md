@@ -1,8 +1,8 @@
-# pos-entity-monitor-ui Specification
+# liverflow-ui Specification
 
 ## Purpose
 
-Define el comportamiento observable del dashboard web (`pos-entity-monitor-ui`) que consume la API REST y el canal WebSocket del servicio `pos-entity-monitor` para visualizar en tiempo real el estado de los pipelines de ingesta (runs, items, eventos crudos) y la salud de los endpoints HTTP externos de los que depende el flujo (hoy Estate Manager). El UI es un consumidor puro — no muta estado del backend, no autentica usuarios, y degrada gracefully a polling REST cuando el canal WebSocket no está disponible.
+Define el comportamiento observable del dashboard web (`liverflow-ui`) que consume la API REST y el canal WebSocket del servicio `liverflow-backend` para visualizar en tiempo real el estado de los pipelines de ingesta (runs, items, eventos crudos) y la salud de los endpoints HTTP externos de los que depende el flujo (hoy Estate Manager). El UI es un consumidor puro — no muta estado del backend, no autentica usuarios, y degrada gracefully a polling REST cuando el canal WebSocket no está disponible.
 
 ## Requirements
 
@@ -250,7 +250,7 @@ El UI SHALL migrar el tema visual completo (anteriormente "friendly dashboard" v
 - **AND** la relación cromática semántica se preserva (verde=éxito, rojo=error, etc.)
 
 #### Scenario: Convención de tokens semánticos preservada
-- **WHEN** developer ejecuta `rg "#(752458|501239|9E3A79|E94B35|8C2B6A|0F0E13|1B1822|1E1A27|382E47|F4F4F6|A19EAB|747080)" pos-entity-monitor-ui/src/`
+- **WHEN** developer ejecuta `rg "#(752458|501239|9E3A79|E94B35|8C2B6A|0F0E13|1B1822|1E1A27|382E47|F4F4F6|A19EAB|747080)" liverflow-ui/src/`
 - **THEN** solo matchea en `src/index.css`
 - **AND** cualquier otro match es considerado una regresión arquitectónica
 

@@ -1,17 +1,17 @@
-# pos-entity-monitor Specification
+# liverflow-backend Specification
 
 ## Purpose
 
-Define el comportamiento del servicio de monitoreo (`pos-entity-monitor`) del sistema productivo externo. En su fase 1 el servicio consume eventos operativos publicados en GCP Pub/Sub a través de una abstracción genérica reutilizable, cuya primera suscripción concreta observa los uploads a un bucket de GCP y los registra en el log.
+Define el comportamiento del servicio de monitoreo (`liverflow-backend`) del sistema productivo externo. En su fase 1 el servicio consume eventos operativos publicados en GCP Pub/Sub a través de una abstracción genérica reutilizable, cuya primera suscripción concreta observa los uploads a un bucket de GCP y los registra en el log.
 
 ## Requirements
 
 ### Requirement: El monitor arranca con configuración GCP válida y expone health
 
-El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication`, escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas por el `application.yml` actual: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` o `MONGODB_URI`.
+El módulo `liverflow-backend` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication`, escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas por el `application.yml` actual: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` o `MONGODB_URI`.
 
 #### Scenario: Arranque con configuración completa
-- **WHEN** se ejecuta `java -jar pos-entity-monitor/target/pos-entity-monitor-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` y `MONGODB_URI` seteadas y resolubles
+- **WHEN** se ejecuta `java -jar liverflow-backend/target/liverflow-backend-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` y `MONGODB_URI` seteadas y resolubles
 - **THEN** Spring Boot inicializa el contexto correctamente
 - **AND** `GET http://localhost:8081/actuator/health` responde HTTP 200 con `{"status":"UP"}`
 - **AND** el proceso termina con exit code 0 al enviarle SIGINT / Ctrl+C
@@ -117,7 +117,7 @@ El módulo SHALL incluir un handler por defecto registrado bajo el nombre `gcs-u
 El registro de listeners SHALL vivir completamente en `application.yml` bajo la raíz `monitor.pubsub.listeners.*`. El framework SHALL soportar que cada entrada reciba su `subscription-id` por placeholder de variable de entorno (p.ej. `${GCS_UPLOAD_SUBSCRIPTION_ID}`) para no comitear nombres de suscripciones productivas al repositorio.
 
 #### Scenario: Configuración por defecto en application.yml
-- **WHEN** se inspecciona `pos-entity-monitor/src/main/resources/application.yml`
+- **WHEN** se inspecciona `liverflow-backend/src/main/resources/application.yml`
 - **THEN** contiene exactamente las entradas `monitor.pubsub.listeners.gcs-upload` (`subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}`, `handler: gcsUploadEventHandler`), `monitor.pubsub.listeners.orchestrator-exrates` (`subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}`, `handler: exratesOrchestratorEventHandler`), `monitor.pubsub.listeners.worker-messaging-request` (`subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}`, `handler: workerMessagingRequestEventHandler`) y `monitor.pubsub.listeners.worker-messaging-response` (`subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}`, `handler: workerMessagingResponseEventHandler`)
 - **AND** no contiene literalmente el nombre de ninguna suscripción productiva
 - **AND** no contiene entradas obsoletas (`worker-messaging`, `worker-parser-exrates-result`, `worker-parser-exrates`)
@@ -474,7 +474,7 @@ El monitor SHALL exponer los endpoints `/api/pipeline/**` sin ninguna capa de au
 - **THEN** la respuesta es `HTTP 200` con el envelope paginado habitual
 
 #### Scenario: No se declaran dependencias de seguridad
-- **WHEN** se inspecciona el `pom.xml` de `pos-entity-monitor` después del change
+- **WHEN** se inspecciona el `pom.xml` de `liverflow-backend` después del change
 - **THEN** NO contiene `spring-boot-starter-security`, `spring-security-core`, ni ninguna otra dependencia de seguridad
 
 #### Scenario: AGENTS.md documenta la decisión explícita

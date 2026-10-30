@@ -1,0 +1,218 @@
+import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
+import type {
+  ApiErrorBody,
+  GetEventsParams,
+  GetRunItemsParams,
+  GetRunsParams,
+  PageResponse,
+  PipelineEventResponse,
+  PipelineItemResponse,
+  PipelineRunResponse,
+} from "./types";
+
+/**
+ * Base URL del backend: tomado del env de build.
+ * Default dev: `http://localhost:8081` (puerto del jar liverflow-backend).
+ * El `.env.example` documenta cómo overridear para prod.
+ */
+const API_BASE_URL =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
+  "http://localhost:8081";
+
+export const API_ROOT = `${API_BASE_URL.replace(/\/$/, "")}/api/pipeline`;
+
+/**
+ * Shape normalizada del error del backend tal como lo expone RTK Query via
+ * `error.data` cuando el server respondió con `{error, message, path}`.
+ *
+ * Los hooks reciben el tipo `FetchBaseQueryError` tipado por default; el
+ * cast en los componentes se hace con el helper `isApiError` de abajo.
+ */
+export interface ApiError {
+  status: number | "FETCH_ERROR" | "PARSING_ERROR" | "TIMEOUT_ERROR" | string;
+  data?: ApiErrorBody;
+}
+
+export function isApiError(err: unknown): err is ApiError {
+  return typeof err === "object" && err !== null && "status" in err;
+}
+
+export function isNotFound(err: unknown): boolean {
+  return isApiError(err) && err.status === 404;
+}
+
+export function isBadRequest(err: unknown): boolean {
+  return isApiError(err) && err.status === 400;
+}
+
+export function isServerError(err: unknown): boolean {
+  return (
+    isApiError(err) && typeof err.status === "number" && err.status >= 500
+  );
+}
+
+export function isNetworkError(err: unknown): boolean {
+  if (!isApiError(err)) return false;
+  return (
+    err.status === "FETCH_ERROR" ||
+    err.status === "TIMEOUT_ERROR" ||
+    err.status === "PARSING_ERROR"
+  );
+}
+
+export function extractErrorMessage(err: unknown): string {
+  if (!isApiError(err)) return "Error desconocido";
+  if (err.data && typeof err.data === "object" && "message" in err.data) {
+    return (err.data as ApiErrorBody).message;
+  }
+  if (err.status === "FETCH_ERROR" || err.status === "TIMEOUT_ERROR") {
+    return "No se pudo contactar a LiverFlow Backend";
+  }
+  return `Error ${err.status}`;
+}
+
+/**
+ * baseQuery con normalización del shape de error del backend.
+ * Garantiza que `error.data` siempre tiene forma `{error, message, path}`
+ * o es `undefined` para errores de red/parse.
+ */
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: API_ROOT,
+  // No se envían credenciales — los endpoints son abiertos por diseño.
+});
+
+type BaseQueryArg = Parameters<typeof rawBaseQuery>[0];
+type BaseQueryApi = Parameters<typeof rawBaseQuery>[1];
+type BaseQueryExtra = Parameters<typeof rawBaseQuery>[2];
+
+const baseQuery = async (
+  args: BaseQueryArg,
+  api: BaseQueryApi,
+  extraOptions: BaseQueryExtra,
+) => {
+  const result = await rawBaseQuery(args, api, extraOptions);
+
+  if (result.error) {
+    const err = result.error as FetchBaseQueryError;
+    // Si el backend respondió con shape {error, message, path}, lo dejamos tal cual.
+    // Si no, loggeamos un warning para no perder el detalle.
+    if (
+      typeof err.status === "number" &&
+      err.data &&
+      typeof err.data === "object" &&
+      "error" in err.data &&
+      "message" in err.data
+    ) {
+      // ya tiene el shape esperado
+    } else if (typeof err.status === "string") {
+      // FETCH_ERROR / TIMEOUT_ERROR / PARSING_ERROR — sin body
+    } else {
+      // eslint-disable-next-line no-console
+      console.warn(
+        "[apiSlice] respuesta de error con shape inesperado:",
+        err,
+      );
+    }
+  }
+
+  return result;
+};
+
+/**
+ * Helper: elimina claves con valor `undefined` o `""` del objeto de params
+ * para que no acaben como `?foo=` o `?foo=undefined` en la URL.
+ */
+function cleanParams(
+  params: object,
+): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    out[k] = v as string | number | boolean;
+  }
+  return out;
+}
+
+export const apiSlice = createApi({
+  reducerPath: "api",
+  baseQuery,
+  tagTypes: ["Run", "RunItems", "Item", "Events", "Event"],
+  endpoints: (builder) => ({
+    getRuns: builder.query<PageResponse<PipelineRunResponse>, GetRunsParams>({
+      query: (params) => ({
+        url: "/runs",
+        params: cleanParams(params),
+      }),
+      providesTags: (result) =>
+        result
+          ? [
+              ...result.items.map((r) => ({
+                type: "Run" as const,
+                id: r.correlationId,
+              })),
+              { type: "Run" as const, id: "LIST" },
+            ]
+          : [{ type: "Run" as const, id: "LIST" }],
+    }),
+
+    getRunById: builder.query<PipelineRunResponse, string>({
+      query: (correlationId) => `/runs/${encodeURIComponent(correlationId)}`,
+      providesTags: (_result, _err, correlationId) => [
+        { type: "Run", id: correlationId },
+      ],
+    }),
+
+    getRunItems: builder.query<
+      PageResponse<PipelineItemResponse>,
+      GetRunItemsParams
+    >({
+      query: ({ correlationId, ...rest }) => ({
+        url: `/runs/${encodeURIComponent(correlationId)}/items`,
+        params: cleanParams(rest),
+      }),
+      providesTags: (_result, _err, { correlationId }) => [
+        { type: "RunItems", id: correlationId },
+      ],
+    }),
+
+    getItemByFileName: builder.query<PipelineItemResponse, string>({
+      query: (fileName) => `/items/${encodeURIComponent(fileName)}`,
+      providesTags: (_result, _err, fileName) => [
+        { type: "Item", id: fileName },
+      ],
+    }),
+
+    getEvents: builder.query<
+      PageResponse<PipelineEventResponse>,
+      GetEventsParams
+    >({
+      query: (params) => ({
+        url: "/events",
+        params: cleanParams(params),
+      }),
+      providesTags: [{ type: "Events", id: "LIST" }],
+    }),
+
+    /**
+     * Detalle de un evento por su `_id` de Mongo (24-char hex). Deliberadamente SIN
+     * `pollingInterval`: un `PipelineEvent` es append-only e inmutable — una vez
+     * cargado no cambia nunca. El default de RTK Query (fetch sólo on mount, cache
+     * indefinido) es correcto. El tag `Event:<id>` permite invalidación manual si
+     * en el futuro aparece un flujo que la necesite.
+     */
+    getEventById: builder.query<PipelineEventResponse, string>({
+      query: (eventId) => `/events/${encodeURIComponent(eventId)}`,
+      providesTags: (_result, _err, eventId) => [{ type: "Event", id: eventId }],
+    }),
+  }),
+});
+
+export const {
+  useGetRunsQuery,
+  useGetRunByIdQuery,
+  useGetRunItemsQuery,
+  useGetItemByFileNameQuery,
+  useGetEventsQuery,
+  useGetEventByIdQuery,
+} = apiSlice;

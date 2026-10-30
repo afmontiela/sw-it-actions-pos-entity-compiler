@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define cómo se organiza y se construye el monorepo `sw-it-actions-pos-entity-compiler`: el parent-pom, los dos módulos que aloja (`entity-compiler` y `pos-entity-monitor`) y las garantías de build que un desarrollador o pipeline puede asumir al clonar el repo. En esta propuesta `pos-entity-monitor` queda como un esqueleto Spring Boot vacío, listo para construir funcionalidad en propuestas posteriores.
+Define cómo se organiza y se construye el monorepo `sw-it-actions-pos-entity-compiler`: el parent-pom, los dos módulos que aloja (`entity-compiler` y `liverflow-backend`) y las garantías de build que un desarrollador o pipeline puede asumir al clonar el repo. En esta propuesta `liverflow-backend` queda como un esqueleto Spring Boot vacío, listo para construir funcionalidad en propuestas posteriores.
 
 ## Requirements
 
@@ -22,14 +22,14 @@ El repositorio SHALL contener un `pom.xml` en la raíz con `<packaging>pom</pack
 
 ### Requirement: El parent-pom declara los módulos del monorepo
 
-El parent-pom SHALL declarar en su sección `<modules>` exactamente dos módulos: `entity-compiler` y `pos-entity-monitor`. Ambos SHALL ser módulos simples con `<packaging>jar</packaging>`; esta propuesta no introduce sub-módulos adicionales.
+El parent-pom SHALL declarar en su sección `<modules>` exactamente dos módulos: `entity-compiler` y `liverflow-backend`. Ambos SHALL ser módulos simples con `<packaging>jar</packaging>`; esta propuesta no introduce sub-módulos adicionales.
 
 #### Scenario: Los módulos están registrados
 - **WHEN** se lee la sección `<modules>` del parent-pom
-- **THEN** contiene exactamente `entity-compiler` y `pos-entity-monitor`
+- **THEN** contiene exactamente `entity-compiler` y `liverflow-backend`
 
 #### Scenario: Ambos módulos son JARs ejecutables
-- **WHEN** se inspeccionan `entity-compiler/pom.xml` y `pos-entity-monitor/pom.xml`
+- **WHEN** se inspeccionan `entity-compiler/pom.xml` y `liverflow-backend/pom.xml`
 - **THEN** ambos tienen `<packaging>jar</packaging>`
 - **AND** su `<parent>` apunta al parent-pom del monorepo
 
@@ -41,12 +41,12 @@ Un `mvn clean package` ejecutado en la raíz del repositorio SHALL compilar, tes
 - **WHEN** un desarrollador clona el repo y ejecuta `mvn clean package` en la raíz (con un `.env` válido para `entity-compiler`)
 - **THEN** el comando termina con exit code 0
 - **AND** existe el fat-JAR `entity-compiler/target/entity-compiler-<version>.jar`
-- **AND** existe el fat-JAR `pos-entity-monitor/target/pos-entity-monitor-<version>.jar`
+- **AND** existe el fat-JAR `liverflow-backend/target/liverflow-backend-<version>.jar`
 
 #### Scenario: Build selectivo de un solo módulo
 - **WHEN** se ejecuta `mvn -pl entity-compiler -am clean package` en la raíz
 - **THEN** sólo `entity-compiler` se empaqueta
-- **AND** `pos-entity-monitor` no genera artefactos
+- **AND** `liverflow-backend` no genera artefactos
 
 ### Requirement: entity-compiler conserva su comportamiento observable
 
@@ -64,14 +64,14 @@ El módulo `entity-compiler` SHALL preservar sin cambios observables el comporta
 - **WHEN** el nuevo `entity-compiler` se arranca sin `API_ENACTOR_URL` disponible
 - **THEN** falla el arranque de Spring con `Could not resolve placeholder 'API_ENACTOR_URL'` (idéntico al comportamiento previo)
 
-### Requirement: entity-compiler y pos-entity-monitor son independientes en runtime
+### Requirement: entity-compiler y liverflow-backend son independientes en runtime
 
-Los módulos `entity-compiler` y `pos-entity-monitor` SHALL ser desplegables, arrancables y testeables de forma independiente. Ninguno de los dos SHALL declarar al otro como dependencia Maven, ni compartir beans de Spring, ni compartir configuración en tiempo de ejecución.
+Los módulos `entity-compiler` y `liverflow-backend` SHALL ser desplegables, arrancables y testeables de forma independiente. Ninguno de los dos SHALL declarar al otro como dependencia Maven, ni compartir beans de Spring, ni compartir configuración en tiempo de ejecución.
 
 #### Scenario: Ningún módulo depende del otro
-- **WHEN** se inspeccionan los `<dependencies>` de `entity-compiler/pom.xml` y `pos-entity-monitor/pom.xml`
+- **WHEN** se inspeccionan los `<dependencies>` de `entity-compiler/pom.xml` y `liverflow-backend/pom.xml`
 - **THEN** ninguno declara al otro módulo del monorepo como dependencia
 
 #### Scenario: Arranque independiente
-- **WHEN** se arranca sólo el fat-JAR de `pos-entity-monitor` sin tener `entity-compiler` corriendo (y viceversa)
+- **WHEN** se arranca sólo el fat-JAR de `liverflow-backend` sin tener `entity-compiler` corriendo (y viceversa)
 - **THEN** el servicio arranca y se mantiene en ejecución normalmente

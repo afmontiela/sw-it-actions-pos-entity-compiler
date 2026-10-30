@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define el comportamiento observable del REST API del módulo `entity-compiler/` que convierte archivos de datos (CSV/DAT/TXT) a XML listo para ingestar en el Estate Manager de Enactor. El API expone las entidades compilables como un conjunto discoverable y acepta ingestas sincrónicas por entidad, con opción de postear el XML resultante al Estate Manager. Es consumido por humanos vía UI (`pos-entity-monitor-ui` ingesta manual), por CLI (`java -jar ... -Dentity=...`), y por integraciones automatizadas (p.ej. REST clients). No tiene autenticación por diseño — el perímetro se protege por red (VPN / firewall / reverse-proxy).
+Define el comportamiento observable del REST API del módulo `entity-compiler/` que convierte archivos de datos (CSV/DAT/TXT) a XML listo para ingestar en el Estate Manager de Enactor. El API expone las entidades compilables como un conjunto discoverable y acepta ingestas sincrónicas por entidad, con opción de postear el XML resultante al Estate Manager. Es consumido por humanos vía UI (`liverflow-ui` ingesta manual), por CLI (`java -jar ... -Dentity=...`), y por integraciones automatizadas (p.ej. REST clients). No tiene autenticación por diseño — el perímetro se protege por red (VPN / firewall / reverse-proxy).
 
 ## Requirements
 

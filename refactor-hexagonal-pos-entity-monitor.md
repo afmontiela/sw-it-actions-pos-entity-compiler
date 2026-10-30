@@ -1,4 +1,4 @@
-# Propuesta de refactor: arquitectura hexagonal para `pos-entity-monitor`
+# Propuesta de refactor: arquitectura hexagonal para `liverflow-backend`
 
 > Documento de entrada para `/openspec propose`. Contiene el problema, los goals,
 > las decisiones no-negociables, y un plan de fases ejecutable por un agente LLM.
@@ -9,7 +9,7 @@
 
 ## 1. Resumen ejecutivo
 
-`pos-entity-monitor` es un servicio Spring Boot 4.1 que observa pasivamente un
+`liverflow-backend` es un servicio Spring Boot 4.1 que observa pasivamente un
 pipeline de ingesta (GCS → Orchestrator → Parser → Messaging → Enactor) vía 4
 suscripciones de Pub/Sub, persiste en 3 colecciones Mongo, y expone REST +
 WebSocket read-only para un dashboard. El dominio (reglas de transición de
@@ -29,10 +29,10 @@ sobre código que ya funciona en producción.
 
 ## 2. Alcance
 
-**Dentro de alcance**: únicamente `pos-entity-monitor/` dentro del monorepo.
+**Dentro de alcance**: únicamente `liverflow-backend/` dentro del monorepo.
 
-**Fuera de alcance**: `entity-compiler/`, `pos-entity-monitor-ui/`, cualquier
-cambio en el sistema productivo que `pos-entity-monitor` observa (SAP,
+**Fuera de alcance**: `entity-compiler/`, `liverflow-ui/`, cualquier
+cambio en el sistema productivo que `liverflow-backend` observa (SAP,
 orchestrator, parser, Enactor). Este refactor es puramente interno al servicio
 de monitoreo.
 
@@ -95,8 +95,8 @@ configuración de infraestructura no contamine las reglas de negocio.
 ## 5. Estructura de paquetes objetivo
 
 ```
-org.poscompiler.monitor
-├── MonitorApplication.java
+org.poscompiler.liverflow
+├── LiverFlowApplication.java
 │
 ├── core/                                    ← DOMINIO PURO (cero Spring/Mongo/GCP/Jackson/WS)
 │   ├── model/
@@ -238,7 +238,7 @@ entre `PubSubListenerRegistrar.dispatch` y cada handler se centraliza en
   invariante operacional #4 de la sección 5 del contexto).
 
 ### 6.4 `StageClassifier` — evaluar si aplica
-El documento de contexto no menciona que `pos-entity-monitor` tenga hoy el
+El documento de contexto no menciona que `liverflow-backend` tenga hoy el
 problema de "un handler, dos shapes de payload" — ese hallazgo viene de la
 exploración previa del sistema productivo que este monitor observa, no
 necesariamente del propio código del monitor. **El agente debe verificar en
@@ -278,7 +278,7 @@ Ya está limpio (sin imports de Spring salvo `@Component`). Se mueve a
 
 ## 7. Plan de fases
 
-Cada fase debe dejar el build verde (`mvn -pl pos-entity-monitor -am clean
+Cada fase debe dejar el build verde (`mvn -pl liverflow-backend -am clean
 package`) y los 174 tests pasando (o actualizados preservando intención) antes
 de pasar a la siguiente. No se avanza de fase con tests rotos.
 
@@ -403,7 +403,7 @@ NO deben requerir ningún cambio, son la prueba de que el contrato no se movió)
   ideal es cero), `com.google.cloud.*`, `com.mongodb.*`,
   `org.springframework.data.mongodb.*`, `com.fasterxml.jackson.*`, ni
   `javax.websocket`/`org.springframework.web.socket.*`.
-- Verificar `MonitorApplicationTests` sigue arrancando con la misma
+- Verificar `LiverFlowApplicationTests` sigue arrancando con la misma
   configuración de exclusiones (`GcpPubSubAutoConfiguration`,
   `GcpContextAutoConfiguration` excluidos; Mongo auto-config activo;
   `monitor.persistence.initialize-indexes=false`).
@@ -411,7 +411,7 @@ NO deben requerir ningún cambio, son la prueba de que el contrato no se movió)
   cambiaron de nombre ni de comportamiento.
 - Correr la suite completa (174 tests + los 4 de Testcontainers si hay
   Docker disponible) y confirmar 0 regresiones.
-- Actualizar `AGENTS.md` (sección "Architecture (pos-entity-monitor)") para
+- Actualizar `AGENTS.md` (sección "Architecture (liverflow-backend)") para
   reflejar la nueva estructura de paquetes, preservando el resto del
   documento.
 
@@ -419,7 +419,7 @@ NO deben requerir ningún cambio, son la prueba de que el contrato no se movió)
 
 ## 8. Qué debe preservarse exactamente (checklist de salida, no de proceso)
 
-- [ ] `mvn -pl pos-entity-monitor -am clean package` compila sin warnings
+- [ ] `mvn -pl liverflow-backend -am clean package` compila sin warnings
       nuevos relevantes.
 - [ ] 174 tests existentes pasan (actualizados en estructura si cambia el
       punto de entrada, pero preservando qué verifican).
@@ -492,10 +492,10 @@ pero ambas dependen de que la Fase 1 (puertos base) ya exista.
 ## 11. Referencias (para el agente, si necesita profundidad)
 
 - `AGENTS.md` raíz del repo — fuente autoritativa de decisiones vigentes,
-  secciones "Architecture (pos-entity-monitor)", "Persistencia Mongo", "REST
+  secciones "Architecture (liverflow-backend)", "Persistencia Mongo", "REST
   API del monitor", "WebSocket / tiempo real", "External health probing",
   "Gotchas".
-- `openspec/specs/pos-entity-monitor/spec.md` — 28 requirements vigentes.
+- `openspec/specs/liverflow-backend/spec.md` — 28 requirements vigentes.
 - `openspec/changes/archive/*` — 4 cambios previos archivados, para entender
   el "por qué" de cada capa actual.
-- `pos-entity-monitor/src/main/resources/application.yml`.
+- `liverflow-backend/src/main/resources/application.yml`.
