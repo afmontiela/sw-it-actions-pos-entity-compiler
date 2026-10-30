@@ -278,3 +278,19 @@ El UI SHALL leer la URL base del entity-compiler desde la variable de entorno `V
 - **THEN** fetchs al monitor usan `:8081`
 - **AND** fetchs al compiler usan `:8080`
 - **AND** cambiar una variable NO SHALL afectar los fetchs de la otra
+
+### Requirement: Identidad visual y marca LiverFlow en el frontend
+
+El frontend (`liverflow-ui`) SHALL presentar la marca **LiverFlow** en el título del documento HTML (`index.html`), en el encabezado y pie del `AppShell`, en el encabezado y subtítulo de la tarjeta de monitoreo en `HomePage`, y en los breadcrumbs/eyebrows de `RunsDashboard` y `EventsExplorer`, sin alterar las rutas de navegación ni la referencia a `entity-compiler` en la tarjeta de ingesta manual.
+
+#### Scenario: Título y encabezados muestran LiverFlow
+- **WHEN** el usuario carga la aplicación web en cualquier ruta
+- **THEN** `<title>` del documento es `LiverFlow`
+- **AND** el encabezado del `AppShell` muestra `LiverFlow`
+- **AND** el pie de página del `AppShell` referencia `liverflow-ui`
+
+#### Scenario: HomePage identifica LiverFlow y preserva entity-compiler
+- **WHEN** el usuario visita la ruta raíz `/`
+- **THEN** el eyebrow principal muestra `LiverFlow`
+- **AND** la card de "Monitoreo" muestra el subtítulo `liverflow-backend`
+- **AND** la card de "Ingesta Manual" conserva el subtítulo `entity-compiler`
