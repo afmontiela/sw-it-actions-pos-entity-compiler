@@ -2,6 +2,7 @@ import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
 import type {
   ApiErrorBody,
+  DomainSummaryDto,
   GetEventsParams,
   GetRunItemsParams,
   GetRunsParams,
@@ -205,6 +206,17 @@ export const apiSlice = createApi({
       query: (eventId) => `/events/${encodeURIComponent(eventId)}`,
       providesTags: (_result, _err, eventId) => [{ type: "Event", id: eventId }],
     }),
+
+    /**
+     * Catálogo de dominios de comercio unificado y sus contadores agregados de runs
+     * (`GET /api/pipeline/domains`). Usa `providesTags: [{ type: "Run", id: "LIST" }]`
+     * para que cualquier frame WebSocket `run.created` o `run.updated` dispare un
+     * refetch automático del dashboard sin añadir un tag ni wire-format nuevo.
+     */
+    getDomains: builder.query<DomainSummaryDto[], void>({
+      query: () => "/domains",
+      providesTags: [{ type: "Run", id: "LIST" }],
+    }),
   }),
 });
 
@@ -215,4 +227,5 @@ export const {
   useGetItemByFileNameQuery,
   useGetEventsQuery,
   useGetEventByIdQuery,
+  useGetDomainsQuery,
 } = apiSlice;

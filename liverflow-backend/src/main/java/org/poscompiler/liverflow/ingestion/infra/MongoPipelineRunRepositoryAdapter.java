@@ -1,10 +1,13 @@
 package org.poscompiler.liverflow.ingestion.infra;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.poscompiler.liverflow.shared.core.model.EntityStatusCount;
 import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunCounter; // used by @Override typing + pathOf()
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
@@ -16,6 +19,8 @@ import org.poscompiler.liverflow.ingestion.infra.mapper.PipelineRunDocumentMappe
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationResults;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
@@ -191,6 +196,54 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
                 .toList();
 
         return new PageOf<>(items, total, criteria.page(), criteria.pageSize());
+    }
+
+    @Override
+    public List<EntityStatusCount> countRunsByEntityAndStatus() {
+        Aggregation aggregation = Aggregation.newAggregation(
+                Aggregation.group("entity", "status").count().as("count"));
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+                aggregation,
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class,
+                Document.class);
+        if (results == null || results.getMappedResults() == null) {
+            return List.of();
+        }
+        List<EntityStatusCount> counts = new ArrayList<>();
+        for (Document doc : results.getMappedResults()) {
+            String statusRaw = extractField(doc, "status");
+            if (statusRaw == null) {
+                continue;
+            }
+            PipelineRunStatus status;
+            try {
+                status = PipelineRunStatus.valueOf(statusRaw);
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            String entity = extractField(doc, "entity");
+            Number countNum = doc.get("count", Number.class);
+            long count = countNum != null ? countNum.longValue() : 0L;
+            if (count > 0) {
+                counts.add(new EntityStatusCount(entity, status, count));
+            }
+        }
+        return List.copyOf(counts);
+    }
+
+    private static String extractField(Document doc, String key) {
+        Object direct = doc.get(key);
+        if (direct != null) {
+            return direct.toString();
+        }
+        Object idObj = doc.get("_id");
+        if (idObj instanceof Document idDoc) {
+            Object nested = idDoc.get(key);
+            if (nested != null) {
+                return nested.toString();
+            }
+        }
+        return null;
     }
 
     /**

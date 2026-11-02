@@ -2,11 +2,11 @@
  * TypeScript projections de los DTOs del backend liverflow-backend.
  *
  * Mantenido 1:1 contra:
- *   liverflow-backend/src/main/java/org/poscompiler/liverflow/rest/dto/*.java
- *   liverflow-backend/src/main/java/org/poscompiler/liverflow/persistence/model/*.java
+ *   liverflow-backend/src/main/java/org/poscompiler/liverflow/query/rest/dto/*.java
+ *   liverflow-backend/src/main/java/org/poscompiler/liverflow/shared/persistence/model/*.java
  *
  * Cambios al DTO del backend deben reflejarse aquí ANTES de que el UI pueda
- * consumir el nuevo campo. Verificación: openspec/specs/liverflow-backend/spec.md
+ * consumir el nuevo campo. Verificación: openspec/specs/pos-entity-monitor/spec.md
  * (requirements "Listado paginado de runs..." → "Los endpoints `/api/pipeline/**`
  * son abiertos").
  */
@@ -86,17 +86,17 @@ export interface PipelineRunSource {
   size: number | null;
   md5Hash: string | null;
   /**
-   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
-   * que originó este `source`. `null` para runs legacy (previos a esta feature) o
-   * cuando el upload aún no ha llegado (reordering tolerado — se backfillea al
-   * recibir el upload).
-   */
+    * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
+    * que originó este `source`. `null` para runs legacy (previos a esta feature) o
+    * cuando el upload aún no ha llegado (reordering tolerado — se backfillea al
+    * recibir el upload).
+    */
   uploadEventId: string | null;
   /**
-   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento del
-   * orchestrator que creó este run. `null` para runs legacy. Se setea on-insert
-   * (en el `applyOrchestrator`) y nunca se backfillea después.
-   */
+    * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento del
+    * orchestrator que creó este run. `null` para runs legacy. Se setea on-insert
+    * (en el `applyOrchestrator`) y nunca se backfillea después.
+    */
   orchestratorEventId: string | null;
 }
 
@@ -184,6 +184,22 @@ export interface PipelineEventResponse {
   payloadRaw: string | null;
   publishTime: string;
   receivedAt: string | null;
+}
+
+export interface DomainCountersDto {
+  inProgress: number;
+  completed: number;
+  failed: number;
+  total: number;
+}
+
+export interface DomainSummaryDto {
+  id: string;
+  name: string;
+  description: string;
+  entities: string[];
+  endpoints: string[];
+  counters: DomainCountersDto;
 }
 
 // ---------------------------------------------------------------------------

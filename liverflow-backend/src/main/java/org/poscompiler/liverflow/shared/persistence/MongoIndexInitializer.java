@@ -91,6 +91,10 @@ public class MongoIndexInitializer implements ApplicationRunner {
                 .on("status", Sort.Direction.ASC)
                 .on("lastEventAt", Sort.Direction.ASC)
                 .named("status_lastEventAt"));
+        ops.ensureIndex(new Index()
+                .on("entity", Sort.Direction.ASC)
+                .on("status", Sort.Direction.ASC)
+                .named("entity_status"));
     }
 
     private void createPipelineItemsIndexes() {

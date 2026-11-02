@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { PropsWithChildren } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { NotFound } from "@/components/layout/NotFound";
+import { DomainDetailPage } from "@/app/DomainDetailPage";
 import { HomePage } from "@/app/HomePage";
 import { RunsDashboard } from "@/features/runs/RunsDashboard";
 import { RunDetail } from "@/features/runs/RunDetail";
@@ -37,13 +38,25 @@ export function AppRoutes() {
   return (
     <Routes location={location}>
       <Route path="/" element={<AppShell />}>
-        {/* === Root: HomePage con 2 hero cards === */}
+        {/* === Root: HomePage con dashboard de dominios === */}
         <Route
           index
           element={
             <AnimatePresence mode="wait">
               <RouteTransition key="home">
                 <HomePage />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+
+        {/* === Página específica de un dominio (/domains/:domainId) === */}
+        <Route
+          path="domains/:domainId"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="domain-detail">
+                <DomainDetailPage />
               </RouteTransition>
             </AnimatePresence>
           }

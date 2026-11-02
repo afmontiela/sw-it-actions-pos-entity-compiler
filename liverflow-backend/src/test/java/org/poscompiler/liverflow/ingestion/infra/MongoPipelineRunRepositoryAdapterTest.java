@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.bson.BsonInt32;
@@ -22,6 +23,7 @@ import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.poscompiler.liverflow.shared.core.model.EntityStatusCount;
 import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunCounter;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
@@ -29,6 +31,8 @@ import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult
 import org.poscompiler.liverflow.ingestion.infra.mapper.PipelineRunDocumentMapper;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationResults;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 
@@ -299,6 +303,43 @@ class MongoPipelineRunRepositoryAdapterTest {
         assertEquals(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.Status.COMPLETED,
                 set.get("status"));
         assertEquals(completedAt, set.get("completedAt"));
+    }
+
+    // -- countRunsByEntityAndStatus --------------------------------------------------
+
+    @Test
+    void countRunsByEntityAndStatusMapsFlattenedAndNestedIdDocuments() {
+        Document flattened = new Document("entity", "exrates")
+                .append("status", "COMPLETED")
+                .append("count", 12);
+        Document nestedWithNullEntity = new Document(
+                "_id", new Document("entity", null).append("status", "IN_PROGRESS"))
+                .append("count", 3L);
+
+        AggregationResults<Document> aggResults =
+                new AggregationResults<>(List.of(flattened, nestedWithNullEntity), new Document());
+        when(mongoTemplate.aggregate(
+                any(Aggregation.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class),
+                eq(Document.class)))
+                .thenReturn(aggResults);
+
+        List<EntityStatusCount> result = adapter.countRunsByEntityAndStatus();
+
+        assertEquals(List.of(
+                new EntityStatusCount("exrates", PipelineRunStatus.COMPLETED, 12),
+                new EntityStatusCount(null, PipelineRunStatus.IN_PROGRESS, 3)), result);
+    }
+
+    @Test
+    void countRunsByEntityAndStatusReturnsEmptyListWhenNoResults() {
+        when(mongoTemplate.aggregate(
+                any(Aggregation.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class),
+                eq(Document.class)))
+                .thenReturn(new AggregationResults<>(List.of(), new Document()));
+
+        assertTrue(adapter.countRunsByEntityAndStatus().isEmpty());
     }
 
     // -- Helpers ---------------------------------------------------------------------

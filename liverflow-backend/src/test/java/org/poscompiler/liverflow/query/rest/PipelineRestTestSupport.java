@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+import org.poscompiler.liverflow.query.core.port.in.QueryDomainSummariesUseCase;
 import org.poscompiler.liverflow.query.core.port.in.QueryPipelineEventUseCase;
 import org.poscompiler.liverflow.query.core.port.in.QueryPipelineItemUseCase;
 import org.poscompiler.liverflow.query.core.port.in.QueryPipelineRunUseCase;
@@ -32,13 +33,13 @@ import org.springframework.data.mongodb.core.MongoTemplate;
  * <ul>
  *   <li>{@link StubbedCollaboratorsConfig} — stubs the autoconfigured
  *       {@code PubSubSubscriberTemplate} (so the registrar's startup call never crosses
- *       the network) AND the three inbound query ports (Fase 6: the controllers now
+ *       the network) AND the inbound query ports (Fase 6: the controllers now
  *       depend on {@link QueryPipelineRunUseCase}, {@link QueryPipelineItemUseCase},
- *       {@link QueryPipelineEventUseCase} rather than the Mongo repositories +
- *       {@code MongoTemplate} directly). The {@code MongoTemplate} mock is kept as a
- *       {@code @Primary @Bean} safety net — some Spring Data autoconfigs still touch it
- *       when the test context boots, even though the controllers themselves no longer
- *       inject it (Fase 6 design D9).</li>
+ *       {@link QueryPipelineEventUseCase}, {@link QueryDomainSummariesUseCase} rather than
+ *       the Mongo repositories + {@code MongoTemplate} directly). The {@code MongoTemplate}
+ *       mock is kept as a {@code @Primary @Bean} safety net — some Spring Data autoconfigs
+ *       still touch it when the test context boots, even though the controllers themselves
+ *       no longer inject it (Fase 6 design D9).</li>
  *   <li>{@link #get(int, String)} / {@link #options(int, String, String)} — tiny JDK
  *       {@code HttpClient} helpers that avoid dragging in {@code TestRestTemplate} or
  *       {@code MockMvc}, which the corporate Artifactory serves truncated (see the
@@ -135,6 +136,12 @@ public final class PipelineRestTestSupport {
         @Primary
         QueryPipelineEventUseCase stubEventUseCase() {
             return mock(QueryPipelineEventUseCase.class);
+        }
+
+        @Bean
+        @Primary
+        QueryDomainSummariesUseCase stubDomainSummariesUseCase() {
+            return mock(QueryDomainSummariesUseCase.class);
         }
     }
 }

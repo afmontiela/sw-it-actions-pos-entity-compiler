@@ -1,8 +1,10 @@
 package org.poscompiler.liverflow.shared.core.port.out;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
+import org.poscompiler.liverflow.shared.core.model.EntityStatusCount;
 import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunCounter;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
@@ -116,4 +118,14 @@ public interface PipelineRunRepositoryPort {
      *         from the {@code @Document} via the Fase 3 mapper)
      */
     PageOf<PipelineRun> findRuns(RunListCriteria criteria);
+
+    /**
+     * Aggregated count of runs grouped by {@code (entity, status)} over the
+     * {@code pipelineRuns} collection. Used by the domain dashboard read side to compute
+     * per-domain run counters ({@code inProgress}, {@code completed}, {@code failed})
+     * without maintaining stateful in-memory counters.
+     *
+     * @return non-null list of {@link EntityStatusCount} buckets (empty when no runs exist)
+     */
+    List<EntityStatusCount> countRunsByEntityAndStatus();
 }
