@@ -1,17 +1,17 @@
-# pos-entity-monitor Specification
+# liverflow-backend Specification
 
 ## Purpose
 
-Define el comportamiento del servicio de monitoreo (`pos-entity-monitor`) del sistema productivo externo. En su fase 1 el servicio consume eventos operativos publicados en GCP Pub/Sub a través de una abstracción genérica reutilizable, cuya primera suscripción concreta observa los uploads a un bucket de GCP y los registra en el log.
+Define el comportamiento del servicio de monitoreo (`liverflow-backend`) del sistema productivo externo. En su fase 1 el servicio consume eventos operativos publicados en GCP Pub/Sub a través de una abstracción genérica reutilizable, cuya primera suscripción concreta observa los uploads a un bucket de GCP y los registra en el log.
 
 ## Requirements
 
 ### Requirement: El monitor arranca con configuración GCP válida y expone health
 
-El módulo `pos-entity-monitor` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication`, escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas por el `application.yml` actual: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` o `MONGODB_URI`.
+El módulo `liverflow-backend` SHALL ser una aplicación Spring Boot 4.1 que arranca con `@SpringBootApplication` (`org.poscompiler.liverflow.LiverFlowApplication`), escucha en el puerto configurado (por defecto `8081`) y expone `GET /actuator/health`. Al arrancar SHALL fallar fast si falta cualquiera de las variables requeridas por el `application.yml` actual: `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` o `MONGODB_URI`.
 
 #### Scenario: Arranque con configuración completa
-- **WHEN** se ejecuta `java -jar pos-entity-monitor/target/pos-entity-monitor-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` y `MONGODB_URI` seteadas y resolubles
+- **WHEN** se ejecuta `java -jar liverflow-backend/target/liverflow-backend-<version>.jar` con `GCP_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCS_UPLOAD_SUBSCRIPTION_ID`, `ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID`, `WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID`, `WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID` y `MONGODB_URI` seteadas y resolubles
 - **THEN** Spring Boot inicializa el contexto correctamente
 - **AND** `GET http://localhost:8081/actuator/health` responde HTTP 200 con `{"status":"UP"}`
 - **AND** el proceso termina con exit code 0 al enviarle SIGINT / Ctrl+C
@@ -117,7 +117,7 @@ El módulo SHALL incluir un handler por defecto registrado bajo el nombre `gcs-u
 El registro de listeners SHALL vivir completamente en `application.yml` bajo la raíz `monitor.pubsub.listeners.*`. El framework SHALL soportar que cada entrada reciba su `subscription-id` por placeholder de variable de entorno (p.ej. `${GCS_UPLOAD_SUBSCRIPTION_ID}`) para no comitear nombres de suscripciones productivas al repositorio.
 
 #### Scenario: Configuración por defecto en application.yml
-- **WHEN** se inspecciona `pos-entity-monitor/src/main/resources/application.yml`
+- **WHEN** se inspecciona `liverflow-backend/src/main/resources/application.yml`
 - **THEN** contiene exactamente las entradas `monitor.pubsub.listeners.gcs-upload` (`subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}`, `handler: gcsUploadEventHandler`), `monitor.pubsub.listeners.orchestrator-exrates` (`subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}`, `handler: exratesOrchestratorEventHandler`), `monitor.pubsub.listeners.worker-messaging-request` (`subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}`, `handler: workerMessagingRequestEventHandler`) y `monitor.pubsub.listeners.worker-messaging-response` (`subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}`, `handler: workerMessagingResponseEventHandler`)
 - **AND** no contiene literalmente el nombre de ninguna suscripción productiva
 - **AND** no contiene entradas obsoletas (`worker-messaging`, `worker-parser-exrates-result`, `worker-parser-exrates`)
@@ -474,7 +474,7 @@ El monitor SHALL exponer los endpoints `/api/pipeline/**` sin ninguna capa de au
 - **THEN** la respuesta es `HTTP 200` con el envelope paginado habitual
 
 #### Scenario: No se declaran dependencias de seguridad
-- **WHEN** se inspecciona el `pom.xml` de `pos-entity-monitor` después del change
+- **WHEN** se inspecciona el `pom.xml` de `liverflow-backend` después del change
 - **THEN** NO contiene `spring-boot-starter-security`, `spring-security-core`, ni ninguna otra dependencia de seguridad
 
 #### Scenario: AGENTS.md documenta la decisión explícita
@@ -623,3 +623,49 @@ El framework de health-probe SHALL arrancar sus schedulers solo cuando `MONITOR_
 - **WHEN** el monitor arranca con `MONITOR_WS_ENABLED=true` (o sin la var)
 - **THEN** los probers de cada entry con URL se registran y empiezan a correr
 - **AND** el log de arranque incluye una línea por entrada activa indicando URL + intervalo (ver requirement de `estate-manager`)
+
+
+### Requirement: Catálogo declarativo de dominios en configuración
+
+El backend (`liverflow-backend`) SHALL soportar la definición declarativa de dominios bajo `monitor.domains.<domain-id>` en `application.yml`, con campos `name`, `description`, `entities` (lista de identificadores de entidad), `endpoints` (lista de nombres de endpoints de salud externa) y `default-domain` (booleano). Por defecto SHALL incluir el dominio `servicios-retail` ("Servicios Retail") marcado como `default-domain: true` con el endpoint `estate-manager`.
+
+#### Scenario: Configuración por defecto incluye Servicios Retail
+- **WHEN** `liverflow-backend` arranca con el `application.yml` por defecto
+- **THEN** el catálogo de dominios contiene `servicios-retail` con `name="Servicios Retail"`, `defaultDomain=true`, `endpoints=["estate-manager"]` y las entidades de `entity-compiler` (`exrates`, `exchangerate`, `user`, `store`, `commercialhierarchy`, `letters`, `employee`, `subbrand`)
+
+#### Scenario: Adición de un dominio nuevo por configuración
+- **WHEN** se añade una entrada `monitor.domains.tenders` en `application.yml` con `name="Tenders"`, `entities=["tenders"]` y `endpoints=["tenders-api"]`
+- **THEN** el catálogo expone ambos dominios (`servicios-retail` y `tenders`) en el orden configurado sin requerir cambios de código
+
+### Requirement: Asociación retrocompatible de runs a dominios y conteo por estado
+
+El backend SHALL asociar cada documento de `pipelineRuns` a un dominio comparando su campo `entity` (case-insensitive) con la lista `entities` de cada dominio configurado. Cualquier documento cuyo `entity` sea `null`, vacío o no coincida con ningún dominio explícito SHALL asociarse al dominio marcado con `default-domain: true` (`servicios-retail`), garantizando compatibilidad total con los documentos ya persistidos en MongoDB sin migración de schema.
+
+#### Scenario: Run con entidad explícita de Servicios Retail
+- **WHEN** existe un documento en `pipelineRuns` con `entity="exrates"` y `status="COMPLETED"`
+- **THEN** el conteo del dominio `servicios-retail` incrementa su bucket `completed` en 1
+
+#### Scenario: Run legacy o en reordenamiento con entity null
+- **WHEN** existe un documento en `pipelineRuns` con `entity=null` (por ejemplo, creado por evento de mensajería antes de llegar el evento de `orchestrator`) y `status="IN_PROGRESS"`
+- **THEN** el documento se contabiliza dentro del dominio default `servicios-retail` en el bucket `inProgress`
+
+#### Scenario: Clasificación de estados de run en los 3 contadores del dominio
+- **WHEN** existen documentos en `pipelineRuns` para un dominio con estados `UPLOADED`, `DISPATCHED`, `IN_PROGRESS`, `COMPLETED`, `PARTIAL` y `STALLED`
+- **THEN** `inProgress` suma los runs en `UPLOADED`, `DISPATCHED` e `IN_PROGRESS`
+- **AND** `completed` suma los runs en `COMPLETED`
+- **AND** `failed` suma los runs en `PARTIAL` y `STALLED`
+- **AND** `total` es igual a `inProgress + completed + failed`
+
+### Requirement: Endpoint REST `GET /api/pipeline/domains` para el dashboard de dominios
+
+El backend SHALL exponer `GET /api/pipeline/domains` sin autenticación (consistente con el resto de `/api/pipeline/**`), devolviendo HTTP 200 con un arreglo JSON de objetos de resumen por cada dominio configurado: `{id, name, description, entities, endpoints, counters: {inProgress, completed, failed, total}}`. Este endpoint es puramente aditivo y NO SHALL alterar ninguno de los endpoints REST ni wire-formats WebSocket existentes.
+
+#### Scenario: Consulta exitosa con runs en distintos estados
+- **WHEN** existen en `pipelineRuns` 2 runs en `IN_PROGRESS`, 5 en `COMPLETED` y 1 en `PARTIAL` para entidades de `servicios-retail`
+- **AND** un cliente invoca `GET /api/pipeline/domains`
+- **THEN** el backend responde HTTP 200 con `Content-Type: application/json`
+- **AND** el primer elemento tiene `id="servicios-retail"`, `name="Servicios Retail"`, `endpoints=["estate-manager"]` y `counters={"inProgress":2,"completed":5,"failed":1,"total":8}`
+
+#### Scenario: Consulta cuando la colección pipelineRuns está vacía
+- **WHEN** la colección `pipelineRuns` no tiene documentos y se invoca `GET /api/pipeline/domains`
+- **THEN** el backend responde HTTP 200 con `servicios-retail` y `counters={"inProgress":0,"completed":0,"failed":0,"total":0}`

@@ -51,7 +51,7 @@ dependency-reduced-pom.xml
 ## env ##
 .env
 
-## pos-entity-monitor-ui (Node module) ##
-pos-entity-monitor-ui/node_modules/
-pos-entity-monitor-ui/dist/
-pos-entity-monitor-ui/.env
+## liverflow-ui (Node module) ##
+liverflow-ui/node_modules/
+liverflow-ui/dist/
+liverflow-ui/.env

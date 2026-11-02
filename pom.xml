@@ -16,8 +16,8 @@
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
-    <name>SW IT Actions - POS Entity Compiler (Monorepo)</name>
-    <description>Monorepo for the POS entity compiler suite: entity-compiler (CLI/REST ingestion to Enactor) and pos-entity-monitor (future monitoring service).</description>
+    <name>SW IT Actions - LiverFlow &amp; POS Entity Compiler (Monorepo)</name>
+    <description>Monorepo for LiverFlow and the POS entity compiler suite: entity-compiler (CLI/REST ingestion to Enactor) and liverflow-backend (monitoring and operations service).</description>
 
     <properties>
         <java.version>21</java.version>
@@ -28,7 +28,7 @@
 
     <modules>
         <module>entity-compiler</module>
-        <module>pos-entity-monitor</module>
+        <module>liverflow-backend</module>
     </modules>
 
     <dependencyManagement>
