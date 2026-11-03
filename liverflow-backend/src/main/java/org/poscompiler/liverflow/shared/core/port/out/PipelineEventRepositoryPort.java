@@ -57,6 +57,15 @@ public interface PipelineEventRepositoryPort {
     Optional<PipelineEvent> findByStageAndMessageId(PipelineStage stage, String messageId);
 
     /**
+     * Fallback join lookup for {@code ORCHESTRATOR} events that carry {@code filePath}
+     * ({@code gs://<bucket>/<objectId>}) in their JSON payload instead of the
+     * {@code x-gcs-message-id} Pub/Sub attribute (e.g. {@code orchestrator-prices}).
+     */
+    default Optional<PipelineEvent> findLatestGcsUploadByBucketAndObjectId(String bucket, String objectId) {
+        return Optional.empty();
+    }
+
+    /**
      * Paginated listing of events for the read side (Fase 6 — route of
      * {@code GET /api/pipeline/events}). Sort order is {@code publishTime ASC} (oldest
      * first, matches the ingest order expected by the UI timeline). Filters are applied

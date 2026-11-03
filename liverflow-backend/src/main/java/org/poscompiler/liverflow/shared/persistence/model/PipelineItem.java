@@ -10,26 +10,20 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
 
 /**
  * One XML / item produced by the parser and its downstream response(s). Collection name
- * {@code pipelineItems}; Mongo {@code _id} is the natural {@link #fileName} (the XML file
- * name is unique per run and short enough to use as a document key).
- *
- * <p>The item exists in one of three well-formed states, driven by the arrival order of
- * the parse and response events:
- * <ul>
- *   <li>{@code PARSED} — parse event arrived, no response yet.</li>
- *   <li>{@code PARSED_PENDING} — response arrived first (reordering); {@link #parsed} is
- *       {@code null} until the parse catches up.</li>
- *   <li>{@code ACCEPTED} / {@code REJECTED} — both sides are in and the downstream API
- *       either accepted the item or didn't.</li>
- * </ul>
+ * {@code pipelineItems}; Mongo {@code _id} is the composite key {@code "{correlationId}:{fileName}"}
+ * (or {@code fileName} when {@code correlationId} is absent) so batch filenames repeated
+ * across runs (such as {@code price-batch-0-0.xml}) never collide.
  */
 @Document(collection = "pipelineItems")
 @CompoundIndexes({
         @CompoundIndex(name = "correlationId_status", def = "{'correlationId': 1, 'status': 1}"),
-        @CompoundIndex(name = "status_updatedAt", def = "{'status': 1, 'updatedAt': 1}")
+        @CompoundIndex(name = "status_updatedAt", def = "{'status': 1, 'updatedAt': 1}"),
+        @CompoundIndex(name = "correlationId_fileName", def = "{'correlationId': 1, 'fileName': 1}"),
+        @CompoundIndex(name = "fileName_idx", def = "{'fileName': 1}")
 })
 public class PipelineItem {
 
@@ -41,6 +35,9 @@ public class PipelineItem {
     }
 
     @Id
+    private String id;
+
+    @Field("fileName")
     private String fileName;
 
     private String correlationId;
@@ -52,6 +49,23 @@ public class PipelineItem {
     private Instant updatedAt;
 
     public PipelineItem() {
+    }
+
+    public static String composeId(String correlationId, String fileName) {
+        if (fileName == null) {
+            return null;
+        }
+        return (correlationId == null || correlationId.isBlank())
+                ? fileName
+                : correlationId + ":" + fileName;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
     }
 
     public String getFileName() {
@@ -119,25 +133,13 @@ public class PipelineItem {
     }
 
     /**
-     * Projection of the XML produced by the parser. {@link #data} is a flat map of the
-     * domain-relevant fields extracted from the XML — for {@code exchangeRate}, that means
-     * {@code fromCurrencyId}, {@code toCurrencyId}, {@code regionId}, {@code buyRate},
-     * {@code sellRate}. Entities beyond exrates can extend the map without a schema change.
+     * Projection of the XML produced by the parser.
      */
     public static class Parsed {
         private String messageId;
         private String moduleName;
         private Instant publishedAt;
         private Map<String, Object> data;
-        /**
-         * Back-reference to the {@code pipelineEvents._id} of the
-         * {@code WORKER_MESSAGING_REQUEST} event whose payload IS the raw XML of this
-         * item. Enables deep-linking the UI straight to the raw XML via a single
-         * {@code findById}. {@code null} for items created before this field existed.
-         * The whole {@code Parsed} struct is {@code null} for items in state
-         * {@code PARSED_PENDING} (response arrived first), so the pointer only exists
-         * once the parse event is in.
-         */
         private ObjectId eventId;
 
         public Parsed() {
@@ -185,22 +187,12 @@ public class PipelineItem {
     }
 
     /**
-     * One acknowledgement from the downstream API. The array of {@link Response} on the
-     * owning item is deduplicated by {@link #messageId} — reentries from Pub/Sub never
-     * grow the array a second time.
+     * One acknowledgement from the downstream API.
      */
     public static class Response {
         private String messageId;
         private Instant publishedAt;
         private Integer acceptedCount;
-        /**
-         * Back-reference to the {@code pipelineEvents._id} of the
-         * {@code WORKER_MESSAGING_RESPONSE} event that produced this entry. Enables
-         * deep-linking the UI straight to the raw response payload. {@code null} for
-         * response entries pushed before this field existed. The dedup predicate on
-         * {@code messageId} ensures Pub/Sub re-deliveries never insert a 2nd entry with
-         * a different {@code eventId} for the same logical response.
-         */
         private ObjectId eventId;
 
         public Response() {

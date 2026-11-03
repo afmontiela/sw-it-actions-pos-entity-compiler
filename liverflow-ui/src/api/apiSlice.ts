@@ -10,6 +10,9 @@ import type {
   PipelineEventResponse,
   PipelineItemResponse,
   PipelineRunResponse,
+  PriceBatchXmlResponse,
+  PriceSkuDetail,
+  RunItemRefParams,
 } from "./types";
 
 /**
@@ -71,6 +74,76 @@ export function extractErrorMessage(err: unknown): string {
     return "No se pudo contactar a LiverFlow Backend";
   }
   return `Error ${err.status}`;
+}
+
+/**
+ * URL builders puros para los endpoints de items por corrida (lotes y SKUs).
+ */
+export function buildRunItemDetailPath(
+  correlationId: string,
+  fileName: string,
+): string {
+  return `/runs/${encodeURIComponent(correlationId)}/items/${encodeURIComponent(fileName)}`;
+}
+
+export function buildRunItemBatchXmlPath(
+  correlationId: string,
+  fileName: string,
+): string {
+  return `${buildRunItemDetailPath(correlationId, fileName)}/xml`;
+}
+
+export function buildRunItemSkusPath(
+  correlationId: string,
+  fileName: string,
+): string {
+  return `${buildRunItemDetailPath(correlationId, fileName)}/skus`;
+}
+
+/**
+ * Helpers imperativos de fetch para los endpoints de items por corrida
+ * (`GET /api/pipeline/runs/{correlationId}/items/{fileName}[/xml|/skus]`).
+ */
+async function getJson<T>(relativePath: string): Promise<T> {
+  const response = await fetch(`${API_ROOT}${relativePath}`);
+  if (!response.ok) {
+    let data: ApiErrorBody | undefined;
+    try {
+      data = (await response.json()) as ApiErrorBody;
+    } catch {
+      data = undefined;
+    }
+    const err: ApiError = { status: response.status, data };
+    throw err;
+  }
+  return (await response.json()) as T;
+}
+
+export async function fetchRunItemDetail(
+  correlationId: string,
+  fileName: string,
+): Promise<PipelineItemResponse> {
+  return getJson<PipelineItemResponse>(
+    buildRunItemDetailPath(correlationId, fileName),
+  );
+}
+
+export async function fetchRunItemBatchXml(
+  correlationId: string,
+  fileName: string,
+): Promise<PriceBatchXmlResponse> {
+  return getJson<PriceBatchXmlResponse>(
+    buildRunItemBatchXmlPath(correlationId, fileName),
+  );
+}
+
+export async function fetchRunItemSkus(
+  correlationId: string,
+  fileName: string,
+): Promise<PriceSkuDetail[]> {
+  return getJson<PriceSkuDetail[]>(
+    buildRunItemSkusPath(correlationId, fileName),
+  );
 }
 
 /**
@@ -184,6 +257,28 @@ export const apiSlice = createApi({
       ],
     }),
 
+    getRunItemDetail: builder.query<PipelineItemResponse, RunItemRefParams>({
+      query: ({ correlationId, fileName }) =>
+        buildRunItemDetailPath(correlationId, fileName),
+      providesTags: (_result, _err, { correlationId, fileName }) => [
+        { type: "Item", id: `${correlationId}:${fileName}` },
+        { type: "Item", id: fileName },
+      ],
+    }),
+
+    getRunItemBatchXml: builder.query<PriceBatchXmlResponse, RunItemRefParams>({
+      query: ({ correlationId, fileName }) =>
+        buildRunItemBatchXmlPath(correlationId, fileName),
+    }),
+
+    getRunItemSkus: builder.query<PriceSkuDetail[], RunItemRefParams>({
+      query: ({ correlationId, fileName }) =>
+        buildRunItemSkusPath(correlationId, fileName),
+      providesTags: (_result, _err, { correlationId, fileName }) => [
+        { type: "Item", id: `${correlationId}:${fileName}` },
+      ],
+    }),
+
     getEvents: builder.query<
       PageResponse<PipelineEventResponse>,
       GetEventsParams
@@ -225,6 +320,10 @@ export const {
   useGetRunByIdQuery,
   useGetRunItemsQuery,
   useGetItemByFileNameQuery,
+  useGetRunItemDetailQuery,
+  useGetRunItemBatchXmlQuery,
+  useLazyGetRunItemBatchXmlQuery,
+  useGetRunItemSkusQuery,
   useGetEventsQuery,
   useGetEventByIdQuery,
   useGetDomainsQuery,

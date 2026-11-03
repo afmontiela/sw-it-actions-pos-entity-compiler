@@ -43,6 +43,8 @@ function edgeStroke(state: StageState): string {
       return "var(--color-primary)";
     case "error":
       return "var(--color-status-danger)";
+    case "skipped":
+      return "rgba(45, 44, 79, 0.25)";
     case "pending":
     default:
       // Soft gris sobre fondo claro — visible pero no demanda atención.
@@ -221,14 +223,16 @@ export function PipelineDiagram({ stages }: PipelineDiagramProps) {
     ): Edge => {
       const stroke = edgeStroke(targetState);
       const isActive = targetState === "active";
+      const isSkipped = targetState === "skipped";
       return {
         id,
         source,
         target,
-        animated: isActive || targetState === "pending",
+        animated: isActive,
         style: {
           stroke,
           strokeWidth: isActive ? 3 : 2,
+          strokeDasharray: isSkipped ? "6,4" : undefined,
           filter: isActive ? `drop-shadow(0 0 6px ${stroke})` : undefined,
         },
         markerEnd: {
@@ -281,31 +285,36 @@ export function PipelineDiagram({ stages }: PipelineDiagramProps) {
         ? externalEndpoints[externalEndpoints.length - 1]!
         : externalEndpoints[i]!; // i cubre los índices 0..N-1 para src=parser,ep1,...,ep_{N-1}
       // Un edge se trata como "actualmente bloqueado" sólo si el pivote está DOWN
-      // Y el run depende aún del partner. En runs completados, EM DOWN es contexto,
+      // Y el run depende aún del partner. En runs completados/omitidos, EM DOWN es contexto,
       // no bloqueador.
       const isDown = pivotEp.status === "DOWN" && stillRelying;
-      const isUnknown = pivotEp.status === "UNKNOWN" && stillRelying;
+      const isResponseActive = stages.response.state === "active";
       let stroke: string;
       if (isDown) {
         stroke = externalEdgeStroke("DOWN");
+      } else if (
+        stages.response.state === "skipped" ||
+        stages.response.state === "pending"
+      ) {
+        stroke = edgeStroke(stages.response.state);
       } else if (isLastToResponse) {
         stroke = edgeStroke(stages.response.state);
       } else if (stillRelying) {
         stroke = externalEdgeStroke(pivotEp.status);
       } else {
-        // Run completo/errored — los edges "a través del partner" ya cumplieron
+        // Run completo/errored/skipped — los edges "a través del partner" ya cumplieron
         // su rol histórico. Pintamos igual que el stage response (verde si completed,
-        // rojo si error final, etc).
+        // rojo si error final, gris tenue si skipped).
         stroke = edgeStroke(stages.response.state);
       }
       result.push({
         id: `${src}-${dst}`,
         source: src,
         target: dst,
-        animated: isDown || isUnknown,
+        animated: isResponseActive,
         style: {
           stroke,
-          strokeWidth: isDown ? 3 : 2,
+          strokeWidth: isDown || isResponseActive ? 3 : 2,
           strokeDasharray: "6,4",
           filter: isDown ? `drop-shadow(0 0 6px ${stroke})` : undefined,
         },

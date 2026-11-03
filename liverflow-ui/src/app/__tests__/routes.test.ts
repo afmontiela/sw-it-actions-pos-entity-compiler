@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildPrefixedRedirect } from "@/app/routes";
+import { buildPrefixedRedirect, buildRunItemRoutePath } from "@/app/routes";
 
 /**
- * `buildPrefixedRedirect` es el helper puro detrás de los 4 redirects de
- * retrocompat (`/runs/:cid`, `/items/:fileName`, `/events`, `/events/:eventId`
- * → `/monitoring/...`). Pin del contrato con tests puros; el componente
- * `<RedirectWithPathPrefix>` que lo wrappea se cubre indirectamente via
- * smoke manual (grupo 7).
+ * `buildPrefixedRedirect` es el helper puro detrás de los redirects de
+ * retrocompat (`/runs/:cid`, `/runs/:cid/items/:fileName`, `/items/:fileName`,
+ * `/events`, `/events/:eventId` → `/monitoring/...`). Pin del contrato con
+ * tests puros; el componente `<RedirectWithPathPrefix>` que lo wrappea se
+ * cubre indirectamente via smoke manual.
  */
 describe("buildPrefixedRedirect", () => {
   it("prefija el pathname sin tocar la querystring", () => {
@@ -53,6 +53,16 @@ describe("buildPrefixedRedirect", () => {
     ).toBe("/monitoring/items/exchangeRate-abc.xml");
   });
 
+  it("run-scoped item path con punto (runs/:correlationId/items/price-batch-0-0.xml)", () => {
+    expect(
+      buildPrefixedRedirect(
+        "/monitoring",
+        "/runs/corr-999/items/price-batch-0-0.xml",
+        "",
+      ),
+    ).toBe("/monitoring/runs/corr-999/items/price-batch-0-0.xml");
+  });
+
   it("event detail con hex id (24-char)", () => {
     expect(
       buildPrefixedRedirect(
@@ -61,5 +71,13 @@ describe("buildPrefixedRedirect", () => {
         "",
       ),
     ).toBe("/monitoring/events/654ab1234567890abcdef123");
+  });
+});
+
+describe("buildRunItemRoutePath", () => {
+  it("construye ruta /monitoring/runs/:correlationId/items/:fileName codificando segmentos", () => {
+    expect(
+      buildRunItemRoutePath("230ce167-de50-4993", "price-batch-0-0.xml"),
+    ).toBe("/monitoring/runs/230ce167-de50-4993/items/price-batch-0-0.xml");
   });
 });

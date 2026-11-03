@@ -120,13 +120,18 @@ El UI SHALL responder la ruta `/` con una página `HomePage` que presenta el **D
 
 ### Requirement: Las rutas de monitoreo SHALL migrar a `/monitoring/*` con redirects de retrocompat
 
-El UI SHALL re-exponer las rutas del dashboard de monitoreo bajo el prefijo `/monitoring/*`. Los paths viejos (`/`, `/runs/:cid`, `/items/:fileName`, `/events`, `/events/:eventId`) SHALL seguir funcionando mediante redirects explícitos a sus equivalentes nuevos, con status equivalente a `history.replace` (no `push`) para no acumular entradas en el back-stack.
+El UI SHALL re-exponer las rutas del dashboard de monitoreo bajo el prefijo `/monitoring/*`, incluyendo la ruta canónica por corrida e ítem `/monitoring/runs/:correlationId/items/:fileName` para direccionar sin ambigüedad nombres de lote repetidos entre corridas (p.ej. `price-batch-0-0.xml`). Los paths viejos (`/`, `/runs/:cid`, `/items/:fileName`, `/events`, `/events/:eventId`) y `/monitoring/items/:fileName` SHALL seguir funcionando mediante redirects o resolución retrocompatible, con status equivalente a `history.replace` (no `push`) para no acumular entradas en el back-stack.
 
 #### Scenario: Deep-link viejo a run detail
 - **WHEN** usuario abre `http://localhost:5173/runs/abc-123-xyz`
 - **THEN** el router redirige a `http://localhost:5173/monitoring/runs/abc-123-xyz`
 - **AND** `RunDetail` se renderiza con el `correlationId=abc-123-xyz`
 - **AND** el back del browser desde la nueva URL vuelve a lo que estaba antes de la URL vieja (no al deep-link viejo)
+
+#### Scenario: Navegación desde RunDetail a un lote con ruta por corrida
+- **WHEN** usuario hace click en el lote `price-batch-0-0.xml` dentro de `RunDetail` de la corrida `230ce167-abc`
+- **THEN** el router navega a `/monitoring/runs/230ce167-abc/items/price-batch-0-0.xml`
+- **AND** `ItemDetail` consulta el ítem usando tanto `correlationId` como `fileName`
 
 #### Scenario: Deep-link viejo a item detail
 - **WHEN** usuario abre `http://localhost:5173/items/exchangeRate-abc.xml`
@@ -320,3 +325,16 @@ El UI SHALL proveer una función pura `aggregateDomainHealth(endpointNames, endp
 #### Scenario: Algún endpoint está UNKNOWN y ninguno está DOWN
 - **WHEN** un dominio declara `endpoints: ["estate-manager"]` y el endpoint está en `UNKNOWN` (o aún no llegó `external-health.snapshot`)
 - **THEN** `aggregateDomainHealth` retorna `UNKNOWN`
+
+### Requirement: Visualización de lotes de precios, SKUs individuales y XML on-demand en `ItemDetail`
+
+Cuando el usuario inspecciona un ítem de lote (`parsed.data.isBatch == true`, p.ej. `price-batch-0-0.xml` de la entidad `prices`), `ItemDetail` SHALL mostrar el conteo de SKUs (`skuCount`), la tabla de precios individuales por SKU (`epl` y `eplf` con su `priceCents`, `currencyId`, `revision`, `startDate`, `endDate` y `publicationInfo`) obtenida de `GET /api/pipeline/runs/{correlationId}/items/{fileName}/skus`, y un botón para cargar bajo demanda el XML del lote desde `GET /api/pipeline/runs/{correlationId}/items/{fileName}/xml`.
+
+#### Scenario: Renderizado de lote de precios con desglose de SKUs
+- **WHEN** el usuario navega a `/monitoring/runs/230ce167-abc/items/price-batch-0-0.xml`
+- **THEN** `ItemDetail` muestra el resumen del lote (`skuCount: 3`, lista de SKUs)
+- **AND** consulta `GET /api/pipeline/runs/230ce167-abc/items/price-batch-0-0.xml/skus` y renderiza cada SKU con sus precios `epl` y `eplf`
+
+#### Scenario: Carga bajo demanda del XML crudo del lote desde `priceBatches`
+- **WHEN** el usuario hace click en `"Ver XML del batch"` dentro de `ItemDetail` de un lote de precios
+- **THEN** el UI consulta `GET /api/pipeline/runs/{correlationId}/items/{fileName}/xml` y muestra el `xmlContent` devuelto en un bloque de código con opción de copiar

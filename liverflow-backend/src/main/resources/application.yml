@@ -49,6 +49,8 @@ monitor:
       entities:
         - exrates
         - exchangerate
+        - prices
+        - productPrice
         - user
         - store
         - commercialhierarchy
@@ -57,9 +59,14 @@ monitor:
         - subbrand
       endpoints:
         - estate-manager
+  prices:
+    batches-collection: ${PRICES_BATCHES_COLLECTION:priceBatches}
+    items-collection: ${PRICES_ITEMS_COLLECTION:prices}
+    no-changes-grace-ms: ${PRICES_NO_CHANGES_GRACE_MS:15000}
   timestamps:
     zones:
       orchestrator: America/Mexico_City
+      orchestrator-prices: ${TIMEZONE_ORCHESTRATOR_PRICES:America/Mexico_City}
       parser-xml: UTC
   pubsub:
     listeners:
@@ -69,6 +76,9 @@ monitor:
       orchestrator-exrates:
         subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}
         handler: exratesOrchestratorEventHandler
+      orchestrator-prices:
+        subscription-id: ${ORCHESTRATOR_PRICES_SUBSCRIPTION_ID}
+        handler: pricesOrchestratorEventHandler
       worker-messaging-request:
         subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}
         handler: workerMessagingRequestEventHandler

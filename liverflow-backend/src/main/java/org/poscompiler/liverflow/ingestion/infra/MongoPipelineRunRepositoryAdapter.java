@@ -94,6 +94,32 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
     }
 
     @Override
+    public Optional<String> backfillUploadByBucketAndObjectId(
+            String bucket, String objectId, String gcsMessageId, String uploadEventId) {
+        if (bucket == null || bucket.isBlank()
+                || objectId == null || objectId.isBlank()
+                || uploadEventId == null) {
+            return Optional.empty();
+        }
+        Update update = new Update().set("source.uploadEventId", new ObjectId(uploadEventId));
+        if (gcsMessageId != null && !gcsMessageId.isBlank()) {
+            update.set("source.gcsMessageId", gcsMessageId);
+        }
+        Query query = Query.query(Criteria
+                .where("source.bucket").is(bucket)
+                .and("source.objectId").is(objectId)
+                .and("source.uploadEventId").is(null))
+                .with(Sort.by(Sort.Direction.DESC, "dispatchedAt"));
+        org.poscompiler.liverflow.shared.persistence.model.PipelineRun matched = mongoTemplate.findAndModify(
+                query,
+                update,
+                FindAndModifyOptions.options().returnNew(true),
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class);
+        return Optional.ofNullable(matched).map(
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun::getCorrelationId);
+    }
+
+    @Override
     public boolean upsertFromOrchestrator(PipelineProjectionResult.OrchestratorResult result) {
         var docSource = mapper.toDocumentSource(result.source());
         // Projection always produces a non-null Chunk record (coreChunkFromPayload fills

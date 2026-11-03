@@ -1,22 +1,25 @@
 package org.poscompiler.liverflow.query.rest;
-import org.poscompiler.liverflow.shared.PipelineRestProperties;
-
 
 import java.time.Instant;
 import java.util.List;
 
+import org.poscompiler.liverflow.query.core.port.in.QueryPipelineItemUseCase;
+import org.poscompiler.liverflow.query.core.port.in.QueryPipelineRunUseCase;
+import org.poscompiler.liverflow.query.rest.dto.PageResponse;
+import org.poscompiler.liverflow.query.rest.dto.PipelineItemResponse;
+import org.poscompiler.liverflow.query.rest.dto.PipelineRunResponse;
+import org.poscompiler.liverflow.query.rest.dto.PriceBatchXmlResponse;
+import org.poscompiler.liverflow.query.rest.dto.PriceSkuDetailResponse;
+import org.poscompiler.liverflow.query.rest.mapper.PipelineItemMapper;
+import org.poscompiler.liverflow.query.rest.mapper.PipelineRunMapper;
+import org.poscompiler.liverflow.shared.PipelineRestProperties;
 import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 import org.poscompiler.liverflow.shared.core.port.in.ItemListCriteria;
 import org.poscompiler.liverflow.shared.core.port.in.PageOf;
-import org.poscompiler.liverflow.query.core.port.in.QueryPipelineRunUseCase;
 import org.poscompiler.liverflow.shared.core.port.in.RunListCriteria;
 import org.poscompiler.liverflow.shared.core.service.PipelineRunNotFoundException;
-import org.poscompiler.liverflow.query.rest.dto.PageResponse;
-import org.poscompiler.liverflow.query.rest.dto.PipelineItemResponse;
-import org.poscompiler.liverflow.query.rest.dto.PipelineRunResponse;
-import org.poscompiler.liverflow.query.rest.mapper.PipelineItemMapper;
-import org.poscompiler.liverflow.query.rest.mapper.PipelineRunMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,25 +33,12 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET /api/pipeline/runs/{correlationId}} — detail of a single run</li>
  *   <li>{@code GET /api/pipeline/runs/{correlationId}/items} — the items that belong
  *       to that run (paginated, with optional {@code status} filter)</li>
- * </ul>
- *
- * <p>Fase 6 of the hexagonal refactor re-cables this controller onto the inbound port
- * {@link QueryPipelineRunUseCase}: zero {@link org.springframework.data.mongodb.core.MongoTemplate},
- * zero {@code Criteria}/{@code Query} composition, zero import of
- * {@code org.poscompiler.liverflow.shared.persistence.*}. The query DSL now lives in
- * {@code infra.mongo.MongoPipelineRunRepositoryAdapter.findRuns} and
- * {@code MongoPipelineItemRepositoryAdapter.findItemsByRun}; this controller is just an
- * HTTP ↔ use-case translator.
- *
- * <p>Byte-exact preservation of pre-Fase-6 contract:
- * <ul>
- *   <li>{@code pageSize} clamping lives here (design D4) via
- *       {@link PipelineRestProperties#resolvePageSize(Integer)}.</li>
- *   <li>Enum parsing (String → {@link PipelineRunStatus} / {@link PipelineItemStatus})
- *       lives here with the same error message formats pinned by
- *       {@code PipelineRunsControllerTest} (design D2).</li>
- *   <li>{@code PipelineRunNotFoundException} from the application service is translated to
- *       {@code 404} via {@code PipelineNotFoundException.forRun(cid)}.</li>
+ *   <li>{@code GET /api/pipeline/runs/{correlationId}/items/{fileName:.+}} — detail of a
+ *       single item within that run</li>
+ *   <li>{@code GET /api/pipeline/runs/{correlationId}/items/{fileName:.+}/xml} — on-demand
+ *       XML payload of a price batch from {@code priceBatches}</li>
+ *   <li>{@code GET /api/pipeline/runs/{correlationId}/items/{fileName:.+}/skus} — on-demand
+ *       individual SKU prices ({@code epl}/{@code eplf}) from {@code prices}</li>
  * </ul>
  */
 @RestController
@@ -56,12 +46,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class PipelineRunsController {
 
     private final QueryPipelineRunUseCase useCase;
+    private final QueryPipelineItemUseCase itemUseCase;
     private final PipelineRestProperties properties;
 
-    public PipelineRunsController(QueryPipelineRunUseCase useCase,
-                                  PipelineRestProperties properties) {
+    @Autowired
+    public PipelineRunsController(
+            QueryPipelineRunUseCase useCase,
+            QueryPipelineItemUseCase itemUseCase,
+            PipelineRestProperties properties) {
         this.useCase = useCase;
+        this.itemUseCase = itemUseCase;
         this.properties = properties;
+    }
+
+    public PipelineRunsController(
+            QueryPipelineRunUseCase useCase,
+            PipelineRestProperties properties) {
+        this(useCase, null, properties);
     }
 
     @GetMapping("")
@@ -121,6 +122,33 @@ public class PipelineRunsController {
                 .toList();
 
         return PageResponse.of(items, result.totalCount(), result.page(), result.pageSize());
+    }
+
+    @GetMapping("/{correlationId}/items/{fileName:.+}")
+    public PipelineItemResponse itemDetailOfRun(
+            @PathVariable String correlationId,
+            @PathVariable String fileName) {
+        return itemUseCase.findByCorrelationIdAndFileName(correlationId, fileName)
+                .map(PipelineItemMapper::toResponse)
+                .orElseThrow(() -> PipelineNotFoundException.forItem(fileName));
+    }
+
+    @GetMapping("/{correlationId}/items/{fileName:.+}/xml")
+    public PriceBatchXmlResponse itemBatchXml(
+            @PathVariable String correlationId,
+            @PathVariable String fileName) {
+        return itemUseCase.findBatchDetail(correlationId, fileName)
+                .map(PipelineItemMapper::toBatchXmlResponse)
+                .orElseThrow(() -> PipelineNotFoundException.forItem(fileName));
+    }
+
+    @GetMapping("/{correlationId}/items/{fileName:.+}/skus")
+    public List<PriceSkuDetailResponse> itemBatchSkus(
+            @PathVariable String correlationId,
+            @PathVariable String fileName) {
+        return itemUseCase.findBatchSkus(correlationId, fileName).stream()
+                .map(PipelineItemMapper::toSkuDetailResponse)
+                .toList();
     }
 
     private static int resolvePage(Integer page) {

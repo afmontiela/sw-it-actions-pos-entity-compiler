@@ -16,6 +16,8 @@ export const DEFAULT_DOMAINS: DomainSummaryDto[] = [
     entities: [
       "exrates",
       "exchangerate",
+      "prices",
+      "productPrice",
       "user",
       "store",
       "commercialhierarchy",

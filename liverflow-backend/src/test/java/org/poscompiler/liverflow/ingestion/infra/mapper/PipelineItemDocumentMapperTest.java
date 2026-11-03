@@ -14,15 +14,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineItem;
 import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
 
 /**
- * Pure JUnit 5 unit tests for {@link PipelineItemDocumentMapper}. Covers:
- * <ul>
- *   <li>Round-trip equality via the record's structural equals, for each of the 4
- *       {@link PipelineItemStatus} values.</li>
- *   <li>Null handling at the top-level and at nested record level.</li>
- *   <li>{@code Parsed.eventId} and {@code Response.eventId}: hex ↔ {@code ObjectId}
- *       round-trip, with populated and null variants.</li>
- *   <li>{@code responses[]} empty vs. populated and order preservation.</li>
- * </ul>
+ * Pure JUnit 5 unit tests for {@link PipelineItemDocumentMapper}.
  */
 class PipelineItemDocumentMapperTest {
 
@@ -59,6 +51,34 @@ class PipelineItemDocumentMapperTest {
     }
 
     @Test
+    void toDocumentComposesCompositeIdFromCorrelationIdAndFileName() {
+        PipelineItem original = sampleItem(PipelineItemStatus.PARSED);
+        var doc = mapper.toDocument(original);
+
+        assertEquals("cid-PARSED:file-PARSED.xml", doc.getId());
+        assertEquals("file-PARSED.xml", doc.getFileName());
+        assertEquals("cid-PARSED", doc.getCorrelationId());
+    }
+
+    @Test
+    void toCoreFallsBackToDocumentIdWhenFileNameFieldIsNullOnLegacyDocument() {
+        var legacyDoc = new org.poscompiler.liverflow.shared.persistence.model.PipelineItem();
+        legacyDoc.setId("exchangeRate-legacy.xml");
+        legacyDoc.setFileName(null);
+        legacyDoc.setCorrelationId("cid-legacy");
+        legacyDoc.setEntity("exchangeRate");
+        legacyDoc.setStatus(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.Status.ACCEPTED);
+        legacyDoc.setResponseCount(1);
+        legacyDoc.setUpdatedAt(Instant.parse("2026-10-16T12:00:00Z"));
+
+        PipelineItem core = mapper.toCore(legacyDoc);
+
+        assertEquals("exchangeRate-legacy.xml", core.fileName());
+        assertEquals("cid-legacy", core.correlationId());
+        assertEquals(PipelineItemStatus.ACCEPTED, core.status());
+    }
+
+    @Test
     void parsedPendingItemHasNullParsedSlotRoundTripped() {
         PipelineItem.Response r = new PipelineItem.Response(
                 "resp-1", Instant.parse("2026-10-16T12:00:00Z"), 1, new ObjectId().toHexString());
@@ -73,7 +93,11 @@ class PipelineItemDocumentMapperTest {
                 PipelineItemStatus.PARSED_PENDING,
                 Instant.parse("2026-10-16T12:00:00Z"));
 
-        PipelineItem roundTripped = mapper.toCore(mapper.toDocument(original));
+        var doc = mapper.toDocument(original);
+        assertEquals("file-pending.xml", doc.getId());
+        assertEquals("file-pending.xml", doc.getFileName());
+
+        PipelineItem roundTripped = mapper.toCore(doc);
 
         assertEquals(original, roundTripped);
         assertNull(roundTripped.parsed());

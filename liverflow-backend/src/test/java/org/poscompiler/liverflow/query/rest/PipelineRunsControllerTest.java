@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import static org.poscompiler.liverflow.query.rest.PipelineRestTestSupport.get;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
+import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
@@ -19,13 +20,17 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.poscompiler.liverflow.query.core.port.in.QueryPipelineItemUseCase;
+import org.poscompiler.liverflow.query.core.port.in.QueryPipelineRunUseCase;
 import org.poscompiler.liverflow.shared.core.model.PipelineItem;
 import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
 import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
+import org.poscompiler.liverflow.shared.core.model.PriceBatchDetail;
+import org.poscompiler.liverflow.shared.core.model.PriceSkuDetail;
+import org.poscompiler.liverflow.shared.core.model.PriceSkuDetail.PriceChannelDetail;
 import org.poscompiler.liverflow.shared.core.port.in.ItemListCriteria;
 import org.poscompiler.liverflow.shared.core.port.in.PageOf;
-import org.poscompiler.liverflow.query.core.port.in.QueryPipelineRunUseCase;
 import org.poscompiler.liverflow.shared.core.port.in.RunListCriteria;
 import org.poscompiler.liverflow.shared.core.service.PipelineRunNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,16 +39,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * End-to-end REST tests for {@link PipelineRunsController} — pattern mirrors
- * {@code entity-compiler}'s {@code ConversionRestControllerTest}: real embedded server on
- * {@code RANDOM_PORT}, JDK {@code HttpClient} as the client (no MockMvc).
- *
- * <p>Fase 6 re-wiring: the controller depends on {@link QueryPipelineRunUseCase}, and so
- * does this test. The port is stubbed via
- * {@link PipelineRestTestSupport.StubbedCollaboratorsConfig} and every scenario asserts
- * both the HTTP response shape (byte-exact pin of the pre-Fase-6 contract) AND, when
- * relevant, the exact {@link RunListCriteria} / {@link ItemListCriteria} the controller
- * built from the HTTP params (via {@link ArgumentCaptor}).
+ * End-to-end REST tests for {@link PipelineRunsController}.
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -51,6 +47,7 @@ import org.springframework.context.annotation.Import;
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-sub",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orch-exrates",
+                "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
                 "MONGODB_URI=mongodb://localhost:27017/test",
@@ -72,9 +69,12 @@ class PipelineRunsControllerTest {
     @Autowired
     private QueryPipelineRunUseCase useCase;
 
+    @Autowired
+    private QueryPipelineItemUseCase itemUseCase;
+
     @BeforeEach
     void resetMocks() {
-        reset(useCase);
+        reset(useCase, itemUseCase);
     }
 
     @Test
@@ -106,7 +106,6 @@ class PipelineRunsControllerTest {
         HttpResponse<String> response = get(port, "/api/pipeline/runs?pageSize=9999");
 
         assertEquals(200, response.statusCode());
-        // Default max is 200 (PipelineRestProperties.DEFAULT_MAX_PAGE_SIZE)
         assertTrue(response.body().contains("\"pageSize\":200"), response.body());
 
         ArgumentCaptor<RunListCriteria> captor = ArgumentCaptor.forClass(RunListCriteria.class);
@@ -200,6 +199,113 @@ class PipelineRunsControllerTest {
         assertTrue(response.body().contains("\"totalCount\":2"), response.body());
         assertTrue(response.body().contains("a.xml"), response.body());
         assertTrue(response.body().contains("b.xml"), response.body());
+    }
+
+    @Test
+    void itemDetailOfRunReturnsItemAndPreservesXmlExtension() throws Exception {
+        String cid = "230ce167-de50-4993-95c1-8cb7c0bb33ff";
+        String fileName = "price-batch-0-0.xml";
+        when(itemUseCase.findByCorrelationIdAndFileName(cid, fileName))
+                .thenReturn(Optional.of(sampleItem(cid, fileName)));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/" + cid + "/items/" + fileName);
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("\"fileName\":\"price-batch-0-0.xml\""), response.body());
+        assertTrue(response.body().contains("\"correlationId\":\"" + cid + "\""), response.body());
+        verify(itemUseCase).findByCorrelationIdAndFileName(cid, fileName);
+    }
+
+    @Test
+    void itemDetailOfRunReturns404WhenNotFound() throws Exception {
+        when(itemUseCase.findByCorrelationIdAndFileName("cid-1", "missing-batch.xml"))
+                .thenReturn(Optional.empty());
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/cid-1/items/missing-batch.xml");
+
+        assertEquals(404, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
+    }
+
+    @Test
+    void itemBatchXmlReturnsOnDemandXmlPayload() throws Exception {
+        String cid = "230ce167-de50-4993-95c1-8cb7c0bb33ff";
+        String fileName = "price-batch-0-0.xml";
+        PriceBatchDetail batch = new PriceBatchDetail(
+                cid,
+                fileName,
+                0,
+                0,
+                "gs://bkt/prices/precios.dat",
+                3,
+                List.of("1033795447", "1033795455", "1033795463"),
+                "PUBLISHED",
+                Instant.parse("2026-10-28T17:47:34.410Z"),
+                "<?xml version=\"1.0\"?><Batch><retail:productPrice/></Batch>",
+                "gs://bkt/prices/precios.dat#chunk0#" + cid + "#0");
+        when(itemUseCase.findBatchDetail(cid, fileName)).thenReturn(Optional.of(batch));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/" + cid + "/items/" + fileName + "/xml");
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"correlationId\":\"" + cid + "\""), body);
+        assertTrue(body.contains("\"fileName\":\"price-batch-0-0.xml\""), body);
+        assertTrue(body.contains("\"skuCount\":3"), body);
+        assertTrue(body.contains("<Batch>"), body);
+    }
+
+    @Test
+    void itemBatchXmlReturns404WhenBatchMissing() throws Exception {
+        when(itemUseCase.findBatchDetail("no-existe", "price-batch-0-0.xml"))
+                .thenReturn(Optional.empty());
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/no-existe/items/price-batch-0-0.xml/xml");
+
+        assertEquals(404, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
+    }
+
+    @Test
+    void itemBatchSkusReturnsPriceDetailsForBatchSkus() throws Exception {
+        String cid = "230ce167-de50-4993-95c1-8cb7c0bb33ff";
+        String fileName = "price-batch-0-0.xml";
+        PriceChannelDetail epl = new PriceChannelDetail(
+                new BigDecimal("189900"),
+                "MXN",
+                Instant.parse("2026-10-28T00:00:00Z"),
+                null,
+                "",
+                5L,
+                "PUBLISHED",
+                Instant.parse("2026-10-29T17:09:30.608Z"));
+        PriceChannelDetail eplf = new PriceChannelDetail(
+                new BigDecimal("176803"),
+                "MXN",
+                Instant.parse("2026-10-28T00:00:00Z"),
+                null,
+                "",
+                5L,
+                "PUBLISHED",
+                Instant.parse("2026-10-29T17:09:30.715Z"));
+        PriceSkuDetail skuDetail = new PriceSkuDetail(
+                "1033795447",
+                cid,
+                true,
+                Instant.parse("2026-10-28T17:47:30.531Z"),
+                Instant.parse("2026-10-29T17:09:30.715Z"),
+                epl,
+                eplf);
+        when(itemUseCase.findBatchSkus(cid, fileName)).thenReturn(List.of(skuDetail));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/" + cid + "/items/" + fileName + "/skus");
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"sku\":\"1033795447\""), body);
+        assertTrue(body.contains("189900"), body);
+        assertTrue(body.contains("176803"), body);
+        assertTrue(body.contains("\"currencyId\":\"MXN\""), body);
     }
 
     // ------------------------- helpers (produce core records) -------------------------

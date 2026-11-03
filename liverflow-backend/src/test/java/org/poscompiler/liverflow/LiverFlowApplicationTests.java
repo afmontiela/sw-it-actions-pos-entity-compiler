@@ -34,22 +34,23 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * network. {@code GcpPubSubAutoConfiguration} and {@code GcpContextAutoConfiguration}
  * are excluded so no {@code CredentialsProvider} is built and no project-id client is
  * initialized. The Mongo autoconfigs stay enabled so Spring can wire the aggregate
- * beans ({@code application.IngestEventService} and the 3 query services, the 4 Pub/Sub
- * handlers, the 3 Mongo repository adapters under {@code infra.mongo}, the WebSocket
- * broadcaster adapter under {@code infra.websocket}, and the HTTP probing adapter under
- * {@code infra.http}) that the context wires up; {@code MongoTemplate} is created lazily
+ * beans ({@code application.IngestEventService} and the 3 query services, the 5 Pub/Sub
+ * handlers, the Mongo repository adapters under {@code infra}, the WebSocket
+ * broadcaster adapter under {@code realtime}, and the HTTP probing adapter under
+ * {@code probing}) that the context wires up; {@code MongoTemplate} is created lazily
  * and does not open a socket at startup.
  * {@link org.poscompiler.liverflow.shared.persistence.MongoIndexInitializer} is the only piece
  * that would eagerly connect, and it is disabled here via
- * {@code monitor.persistence.initialize-indexes=false}. The six placeholders in
+ * {@code monitor.persistence.initialize-indexes=false}. The seven placeholders in
  * {@code application.yml} ({@code GCP_PROJECT_ID},
  * {@code GCS_UPLOAD_SUBSCRIPTION_ID}, {@code ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID},
+ * {@code ORCHESTRATOR_PRICES_SUBSCRIPTION_ID},
  * {@code WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID},
  * {@code WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}, {@code MONGODB_URI};
  * {@code GOOGLE_APPLICATION_CREDENTIALS} is only read by the GCP autoconfig which is
  * excluded here) are satisfied via {@code properties = ...} so Spring's placeholder
- * resolver stays happy. The context boots with the 4 registered listeners (gcs-upload,
- * orchestrator-exrates, worker-messaging-request, worker-messaging-response).
+ * resolver stays happy. The context boots with the 5 registered listeners (gcs-upload,
+ * orchestrator-exrates, orchestrator-prices, worker-messaging-request, worker-messaging-response).
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -57,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-subscription",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orchestrator-exrates",
+                "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orchestrator-prices",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-worker-messaging-request",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-worker-messaging-response",
                 "MONGODB_URI=mongodb://localhost:27017/test",

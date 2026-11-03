@@ -97,6 +97,22 @@ public class MongoPipelineEventRepositoryAdapter implements PipelineEventReposit
     }
 
     @Override
+    public Optional<PipelineEvent> findLatestGcsUploadByBucketAndObjectId(String bucket, String objectId) {
+        if (bucket == null || bucket.isBlank() || objectId == null || objectId.isBlank()) {
+            return Optional.empty();
+        }
+        Query query = Query.query(Criteria
+                .where("stage").is(mapper.toDocumentStage(PipelineStage.GCS_UPLOAD))
+                .and("attributes.bucketId").is(bucket)
+                .and("attributes.objectId").is(objectId))
+                .with(Sort.by(Sort.Direction.DESC, "publishTime"))
+                .limit(1);
+        var found = mongoTemplate.findOne(query,
+                org.poscompiler.liverflow.shared.persistence.model.PipelineEvent.class);
+        return Optional.ofNullable(found).map(mapper::toCore);
+    }
+
+    @Override
     public PageOf<PipelineEvent> findEvents(EventListCriteria criteria) {
         Query query = new Query();
         if (criteria.correlationId() != null) {

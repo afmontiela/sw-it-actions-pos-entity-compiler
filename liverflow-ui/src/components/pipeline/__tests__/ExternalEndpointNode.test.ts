@@ -128,6 +128,10 @@ describe("runStillRelyingOnDeps", () => {
     expect(runStillRelyingOnDeps("error")).toBe(false);
   });
 
+  it("'skipped' → false (run omitió envío por duplicados en BD; no depende de EM)", () => {
+    expect(runStillRelyingOnDeps("skipped")).toBe(false);
+  });
+
   it("string desconocido → false (defensivo, no mostrar badge sin evidencia)", () => {
     expect(runStillRelyingOnDeps("unknown-future-state")).toBe(false);
   });
