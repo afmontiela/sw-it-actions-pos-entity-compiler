@@ -62,6 +62,7 @@ monitor:
   prices:
     batches-collection: ${PRICES_BATCHES_COLLECTION:priceBatches}
     items-collection: ${PRICES_ITEMS_COLLECTION:prices}
+    no-changes-grace-ms: ${PRICES_NO_CHANGES_GRACE_MS:15000}
   timestamps:
     zones:
       orchestrator: America/Mexico_City

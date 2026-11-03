@@ -15,6 +15,7 @@ import org.poscompiler.liverflow.shared.core.model.PriceBatchDetail;
 import org.poscompiler.liverflow.shared.core.model.PriceSkuDetail;
 import org.poscompiler.liverflow.shared.core.model.PriceSkuDetail.PriceChannelDetail;
 import org.poscompiler.liverflow.shared.core.port.out.PriceParserReadRepositoryPort;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -53,6 +54,32 @@ public class MongoPriceParserReadRepositoryAdapter implements PriceParserReadRep
     }
 
     @Override
+    public List<PriceBatchSummary> findBatchesByCorrelationId(String correlationId) {
+        if (correlationId == null || correlationId.isBlank()) {
+            return List.of();
+        }
+        Query query = Query.query(Criteria.where("correlationId").is(correlationId))
+                .with(Sort.by(Sort.Order.asc("chunkIndex"), Sort.Order.asc("batchSeq")));
+        query.fields().exclude("xmlContent");
+        List<Document> docs = mongoTemplate.find(query, Document.class, properties.getBatchesCollection());
+        if (docs == null || docs.isEmpty()) {
+            return List.of();
+        }
+        return docs.stream()
+                .map(MongoPriceParserReadRepositoryAdapter::toBatchSummary)
+                .toList();
+    }
+
+    @Override
+    public long countModifiedSkusByCorrelationId(String correlationId) {
+        if (correlationId == null || correlationId.isBlank()) {
+            return 0L;
+        }
+        Query query = Query.query(Criteria.where("correlationId").is(correlationId));
+        return mongoTemplate.count(query, properties.getItemsCollection());
+    }
+
+    @Override
     public List<PriceSkuDetail> findSkusBySkuList(List<String> skus) {
         if (skus == null || skus.isEmpty()) {
             return List.of();
@@ -65,6 +92,21 @@ public class MongoPriceParserReadRepositoryAdapter implements PriceParserReadRep
         return docs.stream()
                 .map(MongoPriceParserReadRepositoryAdapter::toSkuDetail)
                 .toList();
+    }
+
+    static PriceBatchSummary toBatchSummary(Document doc) {
+        return new PriceBatchSummary(
+                doc.getString("correlationId"),
+                doc.getString("enactorFileName"),
+                doc.getString("batchKey"),
+                doc.getString("filePath"),
+                toInteger(doc.get("chunkIndex")),
+                toInteger(doc.get("batchSeq")),
+                toInteger(doc.get("skuCount")),
+                toStringList(doc.get("skus")),
+                doc.getString("publishStatus"),
+                toInstant(doc.get("publishedAt")),
+                toInstant(doc.get("createdAt")));
     }
 
     static PriceBatchDetail toBatchDetail(Document doc) {

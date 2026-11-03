@@ -332,12 +332,16 @@ public final class PipelineProjection {
         }
         PipelineRun.Counters c = run.counters();
         if (isBatchEntity(run.entity())) {
-            if (!allExpectedChunksReceived(run)) {
-                return Optional.empty();
-            }
             int parsed = c.parsed() == null ? 0 : c.parsed();
             int responded = c.responded() == null ? 0 : c.responded();
             int accepted = c.accepted() == null ? 0 : c.accepted();
+            if ((run.status() == PipelineRunStatus.COMPLETED || run.status() == PipelineRunStatus.PARTIAL)
+                    && parsed > responded) {
+                return Optional.of(PipelineRunStatus.IN_PROGRESS);
+            }
+            if (!allExpectedChunksReceived(run)) {
+                return Optional.empty();
+            }
             if (parsed <= 0 || responded < parsed) {
                 return Optional.empty();
             }

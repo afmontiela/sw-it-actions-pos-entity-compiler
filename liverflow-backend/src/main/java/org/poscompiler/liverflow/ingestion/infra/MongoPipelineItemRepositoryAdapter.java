@@ -1,7 +1,10 @@
 package org.poscompiler.liverflow.ingestion.infra;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.poscompiler.liverflow.shared.core.model.PipelineItem;
@@ -9,6 +12,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
 import org.poscompiler.liverflow.shared.core.port.in.ItemListCriteria;
 import org.poscompiler.liverflow.shared.core.port.in.PageOf;
 import org.poscompiler.liverflow.shared.core.port.out.PipelineItemRepositoryPort;
+import org.poscompiler.liverflow.shared.core.port.out.PriceParserReadRepositoryPort;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult;
 import org.poscompiler.liverflow.ingestion.infra.mapper.PipelineItemDocumentMapper;
 import org.springframework.data.domain.Sort;
@@ -167,5 +171,69 @@ public class MongoPipelineItemRepositoryAdapter implements PipelineItemRepositor
                 .toList();
 
         return new PageOf<>(items, total, criteria.page(), criteria.pageSize());
+    }
+
+    @Override
+    public boolean ensureFromPriceBatchSummary(PriceParserReadRepositoryPort.PriceBatchSummary batch) {
+        if (batch == null || batch.correlationId() == null || batch.correlationId().isBlank()
+                || batch.fileName() == null || batch.fileName().isBlank()) {
+            return false;
+        }
+        Optional<PipelineItem> existing = findByCorrelationIdAndFileName(
+                batch.correlationId(), batch.fileName());
+        if (existing.isPresent() && existing.get().parsed() != null) {
+            return false;
+        }
+
+        List<String> skus = batch.skus() != null ? batch.skus() : List.of();
+        int skuCount = batch.skuCount() != null ? batch.skuCount() : skus.size();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("rootElement", "Batch");
+        data.put("isBatch", true);
+        data.put("itemElement", "productPrice");
+        data.put("skuCount", skuCount);
+        data.put("skus", skus);
+        if (batch.batchKey() != null) {
+            data.put("batchKey", batch.batchKey());
+        }
+        if (batch.filePath() != null) {
+            data.put("filePath", batch.filePath());
+        }
+        if (batch.chunkIndex() != null) {
+            data.put("chunkIndex", batch.chunkIndex());
+        }
+
+        Instant timestamp = batch.publishedAt() != null
+                ? batch.publishedAt()
+                : (batch.createdAt() != null ? batch.createdAt() : Instant.now());
+
+        PipelineItem.Parsed parsed = new PipelineItem.Parsed(
+                null,
+                "prices",
+                timestamp,
+                data,
+                null);
+
+        PipelineItemStatus nextStatus = PipelineItemStatus.PARSED;
+        if (existing.isPresent()) {
+            PipelineItem item = existing.get();
+            if (item.status() == PipelineItemStatus.ACCEPTED
+                    || item.status() == PipelineItemStatus.REJECTED) {
+                nextStatus = item.status();
+            } else if (item.responses() != null && !item.responses().isEmpty()) {
+                boolean anyAccepted = item.responses().stream()
+                        .anyMatch(r -> r.acceptedCount() != null && r.acceptedCount() > 0);
+                nextStatus = anyAccepted ? PipelineItemStatus.ACCEPTED : PipelineItemStatus.REJECTED;
+            }
+        }
+
+        upsertFromParserOutput(new PipelineProjectionResult.ParserOutputResult(
+                batch.fileName(),
+                batch.correlationId(),
+                "prices",
+                parsed,
+                nextStatus,
+                timestamp));
+        return true;
     }
 }

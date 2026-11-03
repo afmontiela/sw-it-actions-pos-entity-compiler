@@ -1,6 +1,11 @@
 import type { PipelineRunResponse } from "@/api/types";
 
-export type StageState = "pending" | "active" | "completed" | "error";
+export type StageState =
+  | "pending"
+  | "active"
+  | "completed"
+  | "error"
+  | "skipped";
 
 export interface StageMetrics {
   state: StageState;
@@ -68,6 +73,8 @@ export function computeStageStatus(
   const responded = c.responded ?? 0;
   const accepted = c.accepted ?? 0;
   const batchMode = isBatchEntity(run.entity);
+  const isNoChangesCompleted =
+    run.status === "COMPLETED" && parsed === 0 && responded === 0;
 
   // --- GCS ---
   const gcs: StageMetrics = {
@@ -123,7 +130,12 @@ export function computeStageStatus(
   }
 
   let parserProgressLabel: string | undefined;
-  if (batchMode) {
+  if (isNoChangesCompleted) {
+    parserProgressLabel =
+      expected > 0
+        ? `0 lotes · ${expected} líneas (sin cambios)`
+        : "0 lotes (sin cambios)";
+  } else if (batchMode) {
     if (parsed > 0 && expected > 0) {
       parserProgressLabel = `${parsed} ${parsed === 1 ? "lote" : "lotes"} · ${expected} líneas`;
     } else if (parsed > 0) {
@@ -148,10 +160,18 @@ export function computeStageStatus(
 
   // --- Response (worker-messaging-response) ---
   let responseState: StageState;
-  if (run.status === "COMPLETED" || (parsed > 0 && responded >= parsed && accepted > 0)) {
+  if (isNoChangesCompleted) {
+    responseState = "skipped";
+  } else if (
+    run.status === "COMPLETED" ||
+    (parsed > 0 && responded >= parsed && accepted > 0)
+  ) {
     responseState = "completed";
   } else if (run.status === "STALLED" || run.status === "PARTIAL") {
-    responseState = responded < parsed || (batchMode && accepted <= 0) ? "error" : "completed";
+    responseState =
+      responded < parsed || (batchMode && accepted <= 0)
+        ? "error"
+        : "completed";
   } else if (parsed > 0 && responded >= parsed) {
     responseState = "completed";
   } else if (responded > 0 && responded < parsed) {
@@ -161,14 +181,20 @@ export function computeStageStatus(
   } else {
     responseState = "pending";
   }
+
+  let responseProgressLabel: string | undefined;
+  if (isNoChangesCompleted) {
+    responseProgressLabel = "sin envío (duplicados)";
+  } else if (parsed > 0) {
+    responseProgressLabel =
+      accepted > 0
+        ? `${responded} resp · ${accepted} ok`
+        : `${responded} / ${parsed}`;
+  }
+
   const response: StageMetrics = {
     state: responseState,
-    progressLabel:
-      parsed > 0
-        ? accepted > 0
-          ? `${responded} resp · ${accepted} ok`
-          : `${responded} / ${parsed}`
-        : undefined,
+    progressLabel: responseProgressLabel,
     timestamp: run.completedAt ?? run.lastEventAt,
   };
 

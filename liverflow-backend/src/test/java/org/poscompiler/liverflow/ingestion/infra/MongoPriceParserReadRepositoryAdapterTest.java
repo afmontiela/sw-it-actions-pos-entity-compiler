@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.poscompiler.liverflow.shared.MonitorPricesProperties;
 import org.poscompiler.liverflow.shared.core.model.PriceBatchDetail;
 import org.poscompiler.liverflow.shared.core.model.PriceSkuDetail;
+import org.poscompiler.liverflow.shared.core.port.out.PriceParserReadRepositoryPort.PriceBatchSummary;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 
@@ -65,6 +66,47 @@ class MongoPriceParserReadRepositoryAdapterTest {
         assertThat(detail.skus()).containsExactly("1033795447", "1033795455", "1033795463");
         assertThat(detail.xmlContent()).isEqualTo("<?xml version=\"1.0\"?><Batch/>");
         assertThat(detail.publishedAt()).isEqualTo(Instant.parse("2026-10-28T17:47:34.410Z"));
+    }
+
+    @Test
+    void findsBatchesByCorrelationIdWithoutXmlContentAndCountsModifiedSkus() {
+        Date publishedDate = Date.from(Instant.parse("2026-10-28T17:47:34.410Z"));
+        Date createdDate = Date.from(Instant.parse("2026-10-28T17:47:34.000Z"));
+        Document batchDoc = new Document()
+                .append("batchSeq", 0)
+                .append("correlationId", "230ce167-de50-4993-95c1-8cb7c0bb33ff")
+                .append("filePath", "gs://crp-dev-sis-posbcs-bkt01/prices/precios_liverpool_normal.dat")
+                .append("chunkIndex", 0)
+                .append("batchKey", "gs://crp-dev-sis-posbcs-bkt01/prices/precios_liverpool_normal.dat#chunk0#230ce167#0")
+                .append("enactorFileName", "price-batch-0-0.xml")
+                .append("publishStatus", "PUBLISHED")
+                .append("publishedAt", publishedDate)
+                .append("createdAt", createdDate)
+                .append("skuCount", 2)
+                .append("skus", List.of("1033795447", "1033795455"));
+
+        when(mongoTemplate.find(any(Query.class), eq(Document.class), eq("priceBatches")))
+                .thenReturn(List.of(batchDoc));
+        when(mongoTemplate.count(any(Query.class), eq("prices")))
+                .thenReturn(2L);
+
+        List<PriceBatchSummary> batches = adapter.findBatchesByCorrelationId(
+                "230ce167-de50-4993-95c1-8cb7c0bb33ff");
+        long modifiedCount = adapter.countModifiedSkusByCorrelationId(
+                "230ce167-de50-4993-95c1-8cb7c0bb33ff");
+
+        assertThat(batches).hasSize(1);
+        PriceBatchSummary summary = batches.get(0);
+        assertThat(summary.correlationId()).isEqualTo("230ce167-de50-4993-95c1-8cb7c0bb33ff");
+        assertThat(summary.fileName()).isEqualTo("price-batch-0-0.xml");
+        assertThat(summary.chunkIndex()).isEqualTo(0);
+        assertThat(summary.batchSeq()).isEqualTo(0);
+        assertThat(summary.skuCount()).isEqualTo(2);
+        assertThat(summary.skus()).containsExactly("1033795447", "1033795455");
+        assertThat(summary.publishedAt()).isEqualTo(Instant.parse("2026-10-28T17:47:34.410Z"));
+        assertThat(summary.createdAt()).isEqualTo(Instant.parse("2026-10-28T17:47:34.000Z"));
+        assertThat(modifiedCount).isEqualTo(2L);
+        assertThat(properties.getNoChangesGraceMs()).isEqualTo(15_000L);
     }
 
     @Test

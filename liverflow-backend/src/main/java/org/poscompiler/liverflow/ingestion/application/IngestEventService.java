@@ -387,6 +387,16 @@ public class IngestEventService implements IngestEventUseCase {
                 if (p.correlationId() != null) {
                     runRepositoryPort.incrementCounter(
                             p.correlationId(), PipelineRunCounter.PARSED, 1, p.updatedAt());
+                    PipelineRun runPostInc = runRepositoryPort.findById(p.correlationId()).orElse(null);
+                    if (runPostInc != null) {
+                        projection.reconcileRunStatus(runPostInc)
+                                .ifPresent(status -> runRepositoryPort.updateStatus(
+                                        p.correlationId(),
+                                        status,
+                                        status == org.poscompiler.liverflow.shared.core.model.PipelineRunStatus.IN_PROGRESS
+                                                ? null
+                                                : p.updatedAt()));
+                    }
                     eventPublisher.runUpdated(p.correlationId());
                 }
             }

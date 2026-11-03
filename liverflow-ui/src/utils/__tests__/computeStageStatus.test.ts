@@ -147,4 +147,65 @@ describe("computeStageStatus", () => {
     expect(s.gcs.state).toBe("pending");
     expect(s.orchestrator.state).toBe("completed");
   });
+
+  it("marca parser como completed y response como skipped cuando un run de prices completa con 0 lotes (duplicados/sin cambios)", () => {
+    const run = makeRun({
+      entity: "prices",
+      status: "COMPLETED",
+      dispatchedAt: "2026-11-03T03:00:00Z",
+      completedAt: "2026-11-03T03:00:16Z",
+      chunks: [
+        {
+          chunkIndex: 0,
+          totalChunkCount: 1,
+          startLine: 1,
+          endLine: 5,
+          filePath: "gs://bucket/prices/dups.dat",
+          messageId: "msg-1",
+        },
+      ],
+      counters: {
+        expectedItems: 5,
+        parsed: 0,
+        responded: 0,
+        accepted: 0,
+      },
+    });
+    const s = computeStageStatus(run);
+    expect(s.gcs.state).toBe("completed");
+    expect(s.orchestrator.state).toBe("completed");
+    expect(s.parser.state).toBe("completed");
+    expect(s.parser.progressLabel).toBe("0 lotes · 5 líneas (sin cambios)");
+    expect(s.response.state).toBe("skipped");
+    expect(s.response.progressLabel).toBe("sin envío (duplicados)");
+  });
+
+  it("muestra progreso por lotes para runs de prices en progreso esperando respuesta", () => {
+    const run = makeRun({
+      entity: "prices",
+      status: "IN_PROGRESS",
+      dispatchedAt: "2026-11-03T03:00:00Z",
+      chunks: [
+        {
+          chunkIndex: 0,
+          totalChunkCount: 1,
+          startLine: 1,
+          endLine: 5,
+          filePath: "gs://bucket/prices/delta.dat",
+          messageId: "msg-1",
+        },
+      ],
+      counters: {
+        expectedItems: 5,
+        parsed: 2,
+        responded: 1,
+        accepted: 10,
+      },
+    });
+    const s = computeStageStatus(run);
+    expect(s.parser.state).toBe("completed");
+    expect(s.parser.progressLabel).toBe("2 lotes · 5 líneas");
+    expect(s.response.state).toBe("active");
+    expect(s.response.progressLabel).toBe("1 resp · 10 ok");
+  });
 });

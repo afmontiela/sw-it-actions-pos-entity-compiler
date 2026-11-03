@@ -57,4 +57,15 @@ public interface PipelineItemRepositoryPort {
      * Paginated listing of items belonging to a specific run.
      */
     PageOf<PipelineItem> findItemsByRun(String correlationId, ItemListCriteria criteria);
+
+    /**
+     * Ensure a {@link PipelineItem} exists for a batch discovered in {@code priceBatches}
+     * during reconciliation when its {@code worker-messaging-request} was not yet observed.
+     *
+     * @param batch summary read from {@code priceBatches}
+     * @return {@code true} if the item did not yet have a {@code parsed} subdocument and was populated
+     */
+    default boolean ensureFromPriceBatchSummary(PriceParserReadRepositoryPort.PriceBatchSummary batch) {
+        return false;
+    }
 }

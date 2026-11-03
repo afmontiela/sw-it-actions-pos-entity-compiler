@@ -40,6 +40,8 @@ const stateStyles = {
     "border-status-success/50 bg-background-raised shadow-lift-success",
   error:
     "border-status-danger/60 bg-background-raised shadow-lift-danger",
+  skipped:
+    "border-dashed border-border-contrast bg-background-raised/70 opacity-75",
 } as const;
 
 const iconCircleStyles = {
@@ -47,6 +49,8 @@ const iconCircleStyles = {
   active: "bg-gradient-primary text-foreground-onPrimary shadow-soft",
   completed: "bg-status-success text-foreground-onPrimary shadow-soft",
   error: "bg-status-danger text-foreground-onPrimary shadow-soft",
+  skipped:
+    "bg-background-sunken text-foreground-subtle border border-dashed border-border-contrast",
 } as const;
 
 const dotStyles = {
@@ -54,6 +58,7 @@ const dotStyles = {
   active: "bg-primary animate-pulse",
   completed: "bg-status-success",
   error: "bg-status-danger",
+  skipped: "bg-foreground-subtle/60",
 } as const;
 
 const stateLabel = {
@@ -61,6 +66,7 @@ const stateLabel = {
   active: "en progreso",
   completed: "completado",
   error: "detenido",
+  skipped: "omitido",
 } as const;
 
 const stateLabelColor = {
@@ -68,6 +74,7 @@ const stateLabelColor = {
   active: "text-primary",
   completed: "text-status-success",
   error: "text-status-danger",
+  skipped: "text-foreground-subtle",
 } as const;
 
 const handleColor = {
@@ -75,6 +82,7 @@ const handleColor = {
   active: "!bg-primary",
   completed: "!bg-status-success",
   error: "!bg-status-danger",
+  skipped: "!bg-foreground-subtle/60",
 } as const;
 
 export function StageNode({ data }: NodeProps<StageNodeData>) {
@@ -102,6 +110,7 @@ export function StageNode({ data }: NodeProps<StageNodeData>) {
         containerClass,
       )}
       data-blocked={blocked ? "true" : "false"}
+      data-state={metrics.state}
     >
       {blocked && (
         <div

@@ -9,7 +9,7 @@ import {
 } from "@/api/apiSlice";
 import { useRealtimeAwarePollingOptions } from "@/api/polling";
 import { buildRunItemRoutePath } from "@/app/routes";
-import type { PipelineItemResponse } from "@/api/types";
+import type { PipelineItemResponse, PipelineRunResponse } from "@/api/types";
 import { Card, CardAccentBar, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
@@ -25,6 +25,33 @@ import { computeStageStatus, isBatchEntity } from "@/utils/computeStageStatus";
 import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
 
 const ITEMS_PAGE_SIZE = 25;
+
+export function isNoChangesCompletedRun(run: PipelineRunResponse): boolean {
+  const parsed = run.counters?.parsed ?? 0;
+  const responded = run.counters?.responded ?? 0;
+  return run.status === "COMPLETED" && parsed === 0 && responded === 0;
+}
+
+export function RunItemsEmptyState({ run }: { run: PipelineRunResponse }) {
+  if (isNoChangesCompletedRun(run)) {
+    return (
+      <div className="px-4 pb-6" data-testid="no-changes-items-notice">
+        <EmptyState
+          title="0 lotes emitidos (precios sin cambios en BD)"
+          description="El worker-parser procesó las líneas del archivo y determinó que todos los precios ya se encontraban actualizados o duplicados en la base de datos, por lo que no fue necesario enviar lotes XML a Estate Manager."
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="px-4 pb-6">
+      <EmptyState
+        title="Sin items todavía"
+        description="El worker-parser aún no ha publicado XMLs para este run."
+      />
+    </div>
+  );
+}
 
 export function RunDetail() {
   const { correlationId: raw } = useParams<{ correlationId: string }>();
@@ -133,6 +160,7 @@ export function RunDetail() {
   // estilo "friendly dashboard" (círculo violeta con icono + número grande).
   const counters = run.counters;
   const batchMode = isBatchEntity(run.entity);
+  const noChangesCompleted = isNoChangesCompletedRun(run);
   const kpis: Array<{
     label: string;
     value: string;
@@ -148,29 +176,37 @@ export function RunDetail() {
     {
       label: "Parsed",
       value: counters?.parsed?.toString() ?? "0",
-      sub: batchMode
-        ? (counters?.parsed ?? 0) === 1
-          ? "lote XML generado"
-          : "lotes XML generados"
-        : counters?.expectedItems
-          ? `${Math.round(((counters.parsed ?? 0) / counters.expectedItems) * 100)}% de expected`
-          : undefined,
+      sub: noChangesCompleted
+        ? "sin cambios (duplicados en BD)"
+        : batchMode
+          ? (counters?.parsed ?? 0) === 1
+            ? "lote XML generado"
+            : "lotes XML generados"
+          : counters?.expectedItems
+            ? `${Math.round(((counters.parsed ?? 0) / counters.expectedItems) * 100)}% de expected`
+            : undefined,
       icon: "⚙️",
     },
     {
       label: "Responded",
       value: counters?.responded?.toString() ?? "0",
-      sub: batchMode ? "lotes con ACK" : "mensajes con ack",
+      sub: noChangesCompleted
+        ? "envío omitido"
+        : batchMode
+          ? "lotes con ACK"
+          : "mensajes con ack",
       icon: "📨",
     },
     {
       label: "Accepted",
       value: counters?.accepted?.toString() ?? "0",
-      sub: batchMode
-        ? "precios aceptados en Enactor"
-        : counters?.expectedItems
-          ? `${Math.round(((counters.accepted ?? 0) / counters.expectedItems) * 100)}% exitosos`
-          : undefined,
+      sub: noChangesCompleted
+        ? "sin envío necesario"
+        : batchMode
+          ? "precios aceptados en Enactor"
+          : counters?.expectedItems
+            ? `${Math.round(((counters.accepted ?? 0) / counters.expectedItems) * 100)}% exitosos`
+            : undefined,
       icon: "✅",
     },
   ];
@@ -480,14 +516,7 @@ export function RunDetail() {
               onRowClick={(it) =>
                 navigate(buildRunItemRoutePath(run.correlationId, it.fileName))
               }
-              emptyState={
-                <div className="px-4 pb-6">
-                  <EmptyState
-                    title="Sin items todavía"
-                    description="El worker-parser aún no ha publicado XMLs para este run."
-                  />
-                </div>
-              }
+              emptyState={<RunItemsEmptyState run={run} />}
             />
             {itemsQuery.data.items.length > 0 && (
               <Pagination

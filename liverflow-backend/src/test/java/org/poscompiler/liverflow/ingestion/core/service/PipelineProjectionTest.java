@@ -598,6 +598,16 @@ class PipelineProjectionTest {
         assertThat(projection.reconcileRunStatus(runMissingChunk)).isEmpty();
     }
 
+    @Test
+    void reconcilePricesBatchRunReopensToInProgressWhenNewBatchParsedAfterCompleted() {
+        PipelineRun.Counters secondBatchArrived = new PipelineRun.Counters(500, 2, 1, 10);
+        PipelineRun completedRun = new PipelineRun("cid-prices-reopen", "prices", null, List.of(),
+                secondBatchArrived, PipelineRunStatus.COMPLETED, NOW, NOW, NOW, NOW);
+
+        assertThat(projection.reconcileRunStatus(completedRun))
+                .contains(PipelineRunStatus.IN_PROGRESS);
+    }
+
     // -- helpers ------------------------------------------------------------------------
 
     private static PipelineEvent coreEvent(String id, String messageId, PipelineStage stage,
