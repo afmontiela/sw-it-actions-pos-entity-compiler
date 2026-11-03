@@ -32,6 +32,17 @@ function RouteTransition({ children }: PropsWithChildren) {
   );
 }
 
+/**
+ * Construye la ruta canónica al detalle de un ítem contextualizado por su corrida:
+ * `/monitoring/runs/:correlationId/items/:fileName`.
+ */
+export function buildRunItemRoutePath(
+  correlationId: string,
+  fileName: string,
+): string {
+  return `/monitoring/runs/${encodeURIComponent(correlationId)}/items/${encodeURIComponent(fileName)}`;
+}
+
 export function AppRoutes() {
   const location = useLocation();
 
@@ -105,6 +116,16 @@ export function AppRoutes() {
             </AnimatePresence>
           }
         />
+        <Route
+          path="monitoring/runs/:correlationId/items/:fileName"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="monitoring-run-item-detail">
+                <ItemDetail />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
         {/*
          * React Router v6 permite dots dentro de un segmento `:param`, así que
          * `items/:fileName` matchea `/items/exchangeRate-abc.xml` sin truncar.
@@ -156,11 +177,15 @@ export function AppRoutes() {
          * los filtros de `/events?correlationId=xxx` sobrevivan.
          *
          * Se mantendrán al menos 1 release antes de evaluar remover; cuando
-         * se remuevan, estos 4 bloques desaparecen y los links viejos caen
+         * se remuevan, estos bloques desaparecen y los links viejos caen
          * al 404 estándar. Documentado en el AGENTS.md.
          */}
         <Route
           path="runs/:correlationId"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
+        <Route
+          path="runs/:correlationId/items/:fileName"
           element={<RedirectWithPathPrefix prefix="/monitoring" />}
         />
         <Route
@@ -184,7 +209,7 @@ export function AppRoutes() {
 
 /**
  * Redirecciona `/<rest>` → `/<prefix><rest>` conservando querystring.
- * Útil para los 4 redirects legacy sin repetir boilerplate.
+ * Útil para los redirects legacy sin repetir boilerplate.
  *
  * Export para test unitario del contrato (pure helper abajo).
  */

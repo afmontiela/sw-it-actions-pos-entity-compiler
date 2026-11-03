@@ -29,14 +29,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * End-to-end integration test over the Mongo persistence layer. Boots a real
- * {@code mongo:7} container via Testcontainers and exercises the four scenarios the
- * spec requires: full happy-path run of 5 items, reordering (response before parse),
- * dedup of a re-delivered response, and dedup of a re-delivered event.
- *
- * <p>Requires Docker locally: {@link Testcontainers#disabledWithoutDocker()} marks the
- * suite as skipped when the daemon is unreachable, so {@code mvn test} on a machine
- * without Docker gets a {@code [INFO] Skipped: N} line rather than a failure.
+ * End-to-end integration test over the Mongo persistence layer.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
@@ -45,6 +38,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=sub-test",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=sub-orch",
+                "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=sub-orch-prices",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=sub-req",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=sub-resp",
                 "spring.autoconfigure.exclude="
@@ -87,12 +81,6 @@ class PipelineMongoIntegrationTest {
     @Autowired
     MongoTemplate mongoTemplate;
 
-    /**
-     * Spy — not a mock — so the real {@link PipelineChangeBroadcasterAdapter#runUpdated} /
-     * {@code runCreated} / {@code itemUpdated} logic still runs (it's a no-op anyway when
-     * there are no registered WebSocket sessions, which this test has none of). The spy
-     * lets us verify the exact sequence of calls that an end-to-end run triggers.
-     */
     @MockitoSpyBean
     PipelineChangeBroadcasterAdapter broadcaster;
 
@@ -125,30 +113,23 @@ class PipelineMongoIntegrationTest {
 
     @Test
     void broadcasterReceivesExpectedEventSequenceOnHappyPath() {
-        // Fresh correlationId per test to isolate the spy's call log.
         String corr = "corr-broadcast";
         String fileName = "exchangeRate-b1.xml";
 
-        // Reset the spy here (and NOT in @BeforeEach) because Spring reuses the context
-        // across @Test methods; previous scenarios would otherwise polute the counters.
         org.mockito.Mockito.reset(broadcaster);
 
         ingest(uploadMessage("upload-B"));
-        // No matching run yet when upload arrives (orchestrator hasn't dispatched) ⇒ 0 broadcasts.
         org.mockito.Mockito.verifyNoInteractions(broadcaster);
 
         ingest(orchestratorMessage("orch-B", corr, "upload-B", 1, 1));
-        // First-time INSERT of pipelineRuns ⇒ run.created.
         org.mockito.Mockito.verify(broadcaster).runCreated(corr);
         org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.never()).runUpdated(corr);
 
         ingest(requestMessage("req-B", corr, fileName));
-        // Parser output: item.updated + run.updated (counter increment).
         org.mockito.Mockito.verify(broadcaster).itemUpdated(fileName, corr);
         org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(1)).runUpdated(corr);
 
         ingest(responseMessage("resp-B", corr, fileName, 1));
-        // Response: another item.updated + another run.updated (counters.responded + reconcile).
         org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(2)).itemUpdated(fileName, corr);
         org.mockito.Mockito.verify(broadcaster, org.mockito.Mockito.times(2)).runUpdated(corr);
     }
@@ -162,8 +143,7 @@ class PipelineMongoIntegrationTest {
         ingest(orchestratorMessage("orch-BD", corr, "upload-BD", 1, 1));
         ingest(requestMessage("req-BD", corr, fileName));
         ingest(responseMessage("resp-BD", corr, fileName, 1));
-        // After the first response: 1x itemUpdated (orchestrator) + 1x itemUpdated (request) + 1x itemUpdated (response)
-        // and runCreated(1x) + runUpdated(1x after request) + runUpdated(1x after response) = 2 runUpdated calls.
+
         int baselineItemUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
                 .filter(inv -> inv.getMethod().getName().equals("itemUpdated"))
                 .mapToInt(inv -> 1).sum();
@@ -171,7 +151,6 @@ class PipelineMongoIntegrationTest {
                 .filter(inv -> inv.getMethod().getName().equals("runUpdated"))
                 .mapToInt(inv -> 1).sum();
 
-        // Re-deliver the same response messageId — Mongo-level dedup makes the push a no-op.
         ingest(responseMessage("resp-BD", corr, fileName, 1));
 
         int afterItemUpdates = org.mockito.Mockito.mockingDetails(broadcaster).getInvocations().stream()
@@ -194,14 +173,15 @@ class PipelineMongoIntegrationTest {
         String fileName = "exchangeRate-r1.xml";
         ingest(responseMessage("resp-r1", corr, fileName, 1));
 
-        PipelineItem pending = mongoTemplate.findById(fileName, PipelineItem.class);
+        PipelineItem pending = mongoTemplate.findById(PipelineItem.composeId(corr, fileName), PipelineItem.class);
         assertThat(pending).isNotNull();
+        assertThat(pending.getFileName()).isEqualTo(fileName);
         assertThat(pending.getStatus()).isEqualTo(PipelineItem.Status.PARSED_PENDING);
         assertThat(pending.getParsed()).isNull();
 
         ingest(requestMessage("req-r1", corr, fileName));
 
-        PipelineItem accepted = mongoTemplate.findById(fileName, PipelineItem.class);
+        PipelineItem accepted = mongoTemplate.findById(PipelineItem.composeId(corr, fileName), PipelineItem.class);
         assertThat(accepted.getStatus()).isEqualTo(PipelineItem.Status.ACCEPTED);
         assertThat(accepted.getParsed()).isNotNull();
     }
@@ -212,18 +192,42 @@ class PipelineMongoIntegrationTest {
         String fileName = "exchangeRate-d1.xml";
         ingest(requestMessage("req-d1", corr, fileName));
         ingest(responseMessage("resp-d1", corr, fileName, 1));
-        // Same messageId arrives a second time (Pub/Sub re-delivery scenario).
         ingest(responseMessage("resp-d1", corr, fileName, 1));
 
-        PipelineItem item = mongoTemplate.findById(fileName, PipelineItem.class);
+        PipelineItem item = mongoTemplate.findById(PipelineItem.composeId(corr, fileName), PipelineItem.class);
         assertThat(item.getResponses()).hasSize(1);
         assertThat(item.getResponseCount()).isEqualTo(1);
     }
 
     @Test
+    void sameFileNameAcrossTwoRunsDoesNotCollideInPipelineItems() {
+        String fileName = "price-batch-0-0.xml";
+        String corr1 = "corr-prices-1";
+        String corr2 = "corr-prices-2";
+
+        ingest(requestMessage("req-p1", corr1, fileName));
+        ingest(responseMessage("resp-p1", corr1, fileName, 3));
+
+        ingest(requestMessage("req-p2", corr2, fileName));
+        ingest(responseMessage("resp-p2", corr2, fileName, 0));
+
+        PipelineItem item1 = mongoTemplate.findById(PipelineItem.composeId(corr1, fileName), PipelineItem.class);
+        PipelineItem item2 = mongoTemplate.findById(PipelineItem.composeId(corr2, fileName), PipelineItem.class);
+
+        assertThat(item1).isNotNull();
+        assertThat(item1.getFileName()).isEqualTo(fileName);
+        assertThat(item1.getCorrelationId()).isEqualTo(corr1);
+        assertThat(item1.getStatus()).isEqualTo(PipelineItem.Status.ACCEPTED);
+
+        assertThat(item2).isNotNull();
+        assertThat(item2.getFileName()).isEqualTo(fileName);
+        assertThat(item2.getCorrelationId()).isEqualTo(corr2);
+        assertThat(item2.getStatus()).isEqualTo(PipelineItem.Status.REJECTED);
+    }
+
+    @Test
     void redeliveryOfSameEventDoesNotCreateDuplicatePipelineEvent() {
         IngestEnvelope env = uploadMessage("upload-redeliver");
-        // Deliver the same (listener, messageId) twice; the adapter must dedupe.
         PipelineEvent first = ingestAndReturn(env);
         PipelineEvent second = ingestAndReturn(env);
 
@@ -248,6 +252,8 @@ class PipelineMongoIntegrationTest {
         PipelineEvent requestEvent = ingestAndReturn(requestMessage("req-ptr-A", corr, fileName));
         PipelineEvent responseEvent = ingestAndReturn(responseMessage("resp-ptr-A", corr, fileName, 1));
 
+        assertThat(requestEvent.getPayloadRaw()).isNull();
+
         PipelineRun run = mongoTemplate.findById(corr, PipelineRun.class);
         assertThat(run).isNotNull();
         assertThat(run.getSource()).isNotNull();
@@ -258,7 +264,7 @@ class PipelineMongoIntegrationTest {
                 .as("source.orchestratorEventId must match the orchestrator event's _id")
                 .isEqualTo(orchestratorEvent.getId());
 
-        PipelineItem item = mongoTemplate.findById(fileName, PipelineItem.class);
+        PipelineItem item = mongoTemplate.findById(PipelineItem.composeId(corr, fileName), PipelineItem.class);
         assertThat(item).isNotNull();
         assertThat(item.getParsed()).isNotNull();
         assertThat(item.getParsed().getEventId())
@@ -274,8 +280,6 @@ class PipelineMongoIntegrationTest {
     void lateUploadBackfillsUploadEventIdOnExistingRun() {
         String corr = "corr-late-upload";
 
-        // Orchestrator arrives FIRST (reordering scenario). The orchestrator's own lookup
-        // via findByStageAndMessageId returns empty, so source.uploadEventId stays null.
         PipelineEvent orchestratorEvent = ingestAndReturn(
                 orchestratorMessage("orch-late-A", corr, "upload-late-A", 1, 1));
 
@@ -287,8 +291,6 @@ class PipelineMongoIntegrationTest {
                 .as("source.uploadEventId must be null until the upload event arrives")
                 .isNull();
 
-        // Upload arrives AFTER the orchestrator. applyGcsUpload now backfills the pointer
-        // via updateFirst matching on source.gcsMessageId + source.uploadEventId == null.
         PipelineEvent uploadEvent = ingestAndReturn(uploadMessage("upload-late-A"));
 
         PipelineRun afterUpload = mongoTemplate.findById(corr, PipelineRun.class);
@@ -306,13 +308,6 @@ class PipelineMongoIntegrationTest {
         ingestAndReturn(env);
     }
 
-    /**
-     * Dispatches the envelope through the inbound use case and then reads the persisted
-     * {@code pipelineEvents} document back by {@code (listener, messageId)} so tests can
-     * assert on the Mongo {@code ObjectId} assigned by the adapter. The use case is void
-     * (Fase 4), so this readback is the only way to get the generated id — the
-     * adapter-level dedup makes it idempotent across re-deliveries.
-     */
     private PipelineEvent ingestAndReturn(IngestEnvelope env) {
         ingestEventUseCase.ingest(toIncomingMessage(env.message), env.listener, env.stage);
         PipelineEvent persisted = mongoTemplate.findOne(
@@ -396,8 +391,6 @@ class PipelineMongoIntegrationTest {
     private record IngestEnvelope(PubSubIncomingMessage message, String listener, PipelineStage stage) {
     }
 
-    // Convenience: fetch all items for assertions (currently unused in asserts above but kept
-    // for easy evolution).
     private List<PipelineItem> allItems() {
         return mongoTemplate.findAll(PipelineItem.class);
     }

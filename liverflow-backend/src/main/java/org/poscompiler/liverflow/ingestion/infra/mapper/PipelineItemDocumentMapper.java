@@ -12,19 +12,6 @@ import org.springframework.stereotype.Component;
  * Bidirectional mapper between the core {@link PipelineItem} aggregate (immutable records)
  * and the Mongo {@code @Document} copy under {@code persistence.model} (mutable classes
  * with getters/setters).
- *
- * <p>The only translations beyond field-by-field copy are:
- * <ul>
- *   <li>{@code Parsed.eventId} and {@code Response.eventId}: {@code ObjectId} (document)
- *       ↔ 24-char hex {@code String} (core) — design D2.</li>
- *   <li>{@code persistence.model.PipelineItem.Status} (nested) ↔
- *       {@code core.model.PipelineItemStatus} (top-level) — identical constants, translated
- *       by {@code name()}.</li>
- * </ul>
- *
- * <p>{@code responses} list is defensively copied; the document's {@code setResponses}
- * expects a mutable {@link ArrayList}, whereas the core record exposes an immutable list
- * (normalised to {@link List#of()} when the input is {@code null} or empty).
  */
 @Component
 public class PipelineItemDocumentMapper {
@@ -33,8 +20,9 @@ public class PipelineItemDocumentMapper {
         if (doc == null) {
             return null;
         }
+        String resolvedFileName = doc.getFileName() != null ? doc.getFileName() : doc.getId();
         return new PipelineItem(
-                doc.getFileName(),
+                resolvedFileName,
                 doc.getCorrelationId(),
                 doc.getEntity(),
                 toCoreParsed(doc.getParsed()),
@@ -50,6 +38,8 @@ public class PipelineItemDocumentMapper {
         }
         org.poscompiler.liverflow.shared.persistence.model.PipelineItem doc =
                 new org.poscompiler.liverflow.shared.persistence.model.PipelineItem();
+        doc.setId(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.composeId(
+                core.correlationId(), core.fileName()));
         doc.setFileName(core.fileName());
         doc.setCorrelationId(core.correlationId());
         doc.setEntity(core.entity());

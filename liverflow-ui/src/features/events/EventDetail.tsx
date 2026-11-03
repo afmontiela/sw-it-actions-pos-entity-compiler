@@ -5,6 +5,7 @@ import {
   isNotFound,
   useGetEventByIdQuery,
 } from "@/api/apiSlice";
+import { buildRunItemRoutePath } from "@/app/routes";
 import { Button } from "@/components/ui/Button";
 import { Card, CardAccentBar, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { CodeBlock, type CodeBlockLanguage } from "@/components/ui/CodeBlock";
@@ -136,7 +137,11 @@ export function EventDetail() {
             <>
               <span className="text-foreground-subtle">·</span>
               <Link
-                to={`/items/${encodeURIComponent(event.fileName)}`}
+                to={
+                  event.correlationId
+                    ? buildRunItemRoutePath(event.correlationId, event.fileName)
+                    : `/items/${encodeURIComponent(event.fileName)}`
+                }
                 className="font-mono transition-colors hover:text-primary"
               >
                 {event.fileName}
@@ -242,7 +247,11 @@ export function EventDetail() {
           ) : (
             <EmptyState
               title="Sin payload"
-              description="Este evento llegó sin cuerpo (muy raro — probablemente un ACK vacío)."
+              description={
+                event.stage === "WORKER_MESSAGING_REQUEST"
+                  ? "El XML de los eventos WORKER_MESSAGING_REQUEST no se duplica en pipelineEvents. Puedes inspeccionarlo desde el detalle del ítem."
+                  : "Este evento llegó sin cuerpo (muy raro — probablemente un ACK vacío)."
+              }
             />
           )}
         </CardBody>

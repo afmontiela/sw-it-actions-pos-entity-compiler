@@ -52,6 +52,16 @@ public interface PipelineRunRepositoryPort {
     Optional<String> backfillUploadEventId(String gcsMessageId, String uploadEventId);
 
     /**
+     * Fallback atomic backfill of {@code source.uploadEventId} and {@code source.gcsMessageId}
+     * by {@code (source.bucket, source.objectId)} when the orchestrator event did not carry
+     * {@code x-gcs-message-id} in its Pub/Sub attributes and arrived before the GCS upload.
+     */
+    default Optional<String> backfillUploadByBucketAndObjectId(
+            String bucket, String objectId, String gcsMessageId, String uploadEventId) {
+        return Optional.empty();
+    }
+
+    /**
      * Upsert a run from an orchestrator projection result: seeds the identity + counters,
      * sets the mutable fields ({@code entity}, {@code source}, {@code status},
      * {@code uploadedAt}, {@code dispatchedAt}, {@code lastEventAt}), appends the chunk,

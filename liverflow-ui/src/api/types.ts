@@ -57,12 +57,14 @@ export const PIPELINE_STAGES: PipelineStage[] = [
 export type ListenerName =
   | "gcs-upload"
   | "orchestrator-exrates"
+  | "orchestrator-prices"
   | "worker-messaging-request"
   | "worker-messaging-response";
 
 export const LISTENER_NAMES: ListenerName[] = [
   "gcs-upload",
   "orchestrator-exrates",
+  "orchestrator-prices",
   "worker-messaging-request",
   "worker-messaging-response",
 ];
@@ -172,6 +174,53 @@ export interface PipelineItemResponse {
   updatedAt: string | null;
 }
 
+/**
+ * Projection on-demand de un lote en `priceBatches`
+ * (`GET /api/pipeline/runs/{correlationId}/items/{fileName}/xml`).
+ */
+export interface PriceBatchXmlResponse {
+  correlationId: string;
+  fileName: string;
+  enactorFileName: string | null;
+  batchKey: string | null;
+  batchSeq: number | null;
+  chunkIndex: number | null;
+  filePath: string | null;
+  skuCount: number | null;
+  skus: string[];
+  publishStatus: string | null;
+  publishedAt: string | null;
+  xmlContent: string | null;
+}
+
+/**
+ * Detalle de precio por canal (`epl` o `eplf`) dentro de un documento de `prices`.
+ */
+export interface PriceChannelDetail {
+  priceCents: number | null;
+  currencyId: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  priceContext: string | null;
+  revision: number | null;
+  publicationState: string | null;
+  publishedAt: string | null;
+}
+
+/**
+ * Projection on-demand de un SKU en `prices`
+ * (`GET /api/pipeline/runs/{correlationId}/items/{fileName}/skus`).
+ */
+export interface PriceSkuDetail {
+  sku: string;
+  correlationId: string | null;
+  active: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+  epl: PriceChannelDetail | null;
+  eplf: PriceChannelDetail | null;
+}
+
 export interface PipelineEventResponse {
   id: string;
   listener: string;
@@ -230,6 +279,11 @@ export interface GetRunItemsParams {
   page?: number;
   pageSize?: number;
   status?: ItemStatus;
+}
+
+export interface RunItemRefParams {
+  correlationId: string;
+  fileName: string;
 }
 
 export interface GetEventsParams {

@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Table, type Column } from "@/components/ui/Table";
 import { RunStatusBadge } from "@/components/ui/Badge";
 import { useGlobalErrorToast } from "@/features/toast/useGlobalErrorToast";
+import { isBatchEntity } from "@/utils/computeStageStatus";
 import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
 import { RunsFilters } from "./RunsFilters";
 
@@ -74,8 +75,52 @@ export function RunsDashboard() {
         const c = r.counters;
         if (!c) return <span className="text-foreground-subtle">—</span>;
         const parsed = c.parsed ?? 0;
+        const responded = c.responded ?? 0;
         const expected = c.expectedItems ?? 0;
         const accepted = c.accepted ?? 0;
+        const batchMode = isBatchEntity(r.entity);
+
+        if (batchMode) {
+          const batchPct = parsed > 0 ? Math.min(100, (responded / parsed) * 100) : 0;
+          const batchAcceptedPct =
+            r.status === "COMPLETED" || (parsed > 0 && responded >= parsed && accepted > 0)
+              ? 100
+              : batchPct;
+          return (
+            <div className="flex min-w-[180px] flex-col gap-1.5">
+              <div className="flex items-baseline justify-between text-[11px]">
+                <span className="font-mono font-semibold text-foreground">
+                  {parsed} {parsed === 1 ? "lote" : "lotes"}
+                  {accepted > 0 ? (
+                    <span className="text-foreground-subtle"> · {accepted} ok</span>
+                  ) : expected > 0 ? (
+                    <span className="text-foreground-subtle"> · {expected} lín.</span>
+                  ) : null}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-status-success font-semibold">
+                  {parsed > 0 ? `${Math.round(batchAcceptedPct)}%` : "—"}
+                </span>
+              </div>
+              {parsed > 0 && (
+                <div className="h-2 w-full overflow-hidden rounded-full bg-background-sunken">
+                  <div className="flex h-full">
+                    <div
+                      className="h-full bg-status-success rounded-full"
+                      style={{ width: `${batchAcceptedPct}%` }}
+                      aria-label={`${accepted} accepted`}
+                    />
+                    <div
+                      className="h-full bg-primary/70"
+                      style={{ width: `${Math.max(0, 100 - batchAcceptedPct)}%` }}
+                      aria-label={`${Math.max(0, parsed - responded)} lotes pendientes`}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+
         const pct = expected > 0 ? Math.min(100, (parsed / expected) * 100) : 0;
         const acceptedPct = expected > 0 ? Math.min(100, (accepted / expected) * 100) : 0;
         return (

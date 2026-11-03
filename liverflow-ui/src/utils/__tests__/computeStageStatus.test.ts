@@ -52,6 +52,38 @@ describe("computeStageStatus", () => {
     expect(s.response.state).toBe("completed");
   });
 
+  it("marca parser como completed y muestra lotes + líneas para runs por batch (prices) cuando parsed < expectedItems", () => {
+    const run = makeRun({
+      entity: "prices",
+      status: "COMPLETED",
+      dispatchedAt: "2026-11-02T18:45:45Z",
+      completedAt: "2026-11-03T02:45:27Z",
+      chunks: [
+        {
+          chunkIndex: 0,
+          totalChunkCount: 1,
+          startLine: 1,
+          endLine: 5,
+          filePath: "gs://crp-dev-sis-posbcs-bkt01/prices/precios_skus_test_11campos_v2_delta.dat",
+          messageId: "22192992583147935",
+        },
+      ],
+      counters: {
+        expectedItems: 5,
+        parsed: 1,
+        responded: 1,
+        accepted: 10,
+      },
+    });
+    const s = computeStageStatus(run);
+    expect(s.gcs.state).toBe("completed");
+    expect(s.orchestrator.state).toBe("completed");
+    expect(s.parser.state).toBe("completed");
+    expect(s.parser.progressLabel).toBe("1 lote · 5 líneas");
+    expect(s.response.state).toBe("completed");
+    expect(s.response.progressLabel).toBe("1 resp · 10 ok");
+  });
+
   it("marca parser como active cuando IN_PROGRESS con parsed < expectedItems", () => {
     const run = makeRun({
       status: "IN_PROGRESS",

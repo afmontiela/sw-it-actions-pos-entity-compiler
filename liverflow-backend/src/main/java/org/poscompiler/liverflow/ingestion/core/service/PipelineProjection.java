@@ -1,5 +1,6 @@
 package org.poscompiler.liverflow.ingestion.core.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.poscompiler.liverflow.shared.core.model.ParsedXmlData;
@@ -94,9 +95,33 @@ public final class PipelineProjection {
         String bucket = attrs.get(ATTR_SOURCE_BUCKET);
         String objectId = attrs.get(ATTR_SOURCE_OBJECT_ID);
         String generation = attrs.get(ATTR_SOURCE_GENERATION);
-        String entity = inferEntityFromObjectId(objectId);
+
+        PipelineRun.Chunk chunk = context.orchestratorChunk().orElse(null);
+        if ((bucket == null || objectId == null) && chunk != null && chunk.filePath() != null) {
+            String[] parsedGs = parseGsFilePath(chunk.filePath());
+            if (parsedGs != null) {
+                if (bucket == null) {
+                    bucket = parsedGs[0];
+                }
+                if (objectId == null) {
+                    objectId = parsedGs[1];
+                }
+            }
+        }
 
         Optional<UploadInfo> uploadInfo = context.uploadInfo();
+        if (gcsMessageId == null) {
+            gcsMessageId = uploadInfo.map(UploadInfo::gcsMessageId).orElse(null);
+        }
+        if (generation == null) {
+            generation = uploadInfo.map(UploadInfo::generation).orElse(null);
+        }
+
+        String entity = inferEntityFromObjectId(objectId);
+        if (entity == null) {
+            entity = inferEntityFromListener(event.listener());
+        }
+
         Long size = uploadInfo.map(UploadInfo::size).orElse(null);
         String md5Hash = uploadInfo.map(UploadInfo::md5Hash).orElse(null);
         String uploadEventId = uploadInfo.map(UploadInfo::eventId).orElse(null);
@@ -113,12 +138,24 @@ public final class PipelineProjection {
                 uploadEventId,
                 event.id());
 
-        PipelineRun.Chunk chunk = context.orchestratorChunk().orElse(null);
-        int expectedItemsInc = (chunk != null
+        PipelineRun currentRun = context.currentRun().orElse(null);
+        boolean duplicateChunk = isDuplicateChunk(currentRun, chunk);
+        int expectedItemsInc = (!duplicateChunk
+                && chunk != null
                 && chunk.startLine() != null
-                && chunk.endLine() != null)
+                && chunk.endLine() != null
+                && chunk.endLine() >= chunk.startLine())
                 ? (chunk.endLine() - chunk.startLine() + 1)
                 : 0;
+
+        if (entity == null && currentRun != null) {
+            entity = currentRun.entity();
+        }
+        PipelineRunStatus nextStatus = (currentRun != null
+                && currentRun.status() != null
+                && currentRun.status() != PipelineRunStatus.DISPATCHED)
+                ? currentRun.status()
+                : PipelineRunStatus.DISPATCHED;
 
         return new OrchestratorResult(
                 correlationId,
@@ -129,7 +166,45 @@ public final class PipelineProjection {
                 event.publishTime(),
                 event.publishTime(),
                 expectedItemsInc,
-                PipelineRunStatus.DISPATCHED);
+                nextStatus);
+    }
+
+    /**
+     * Parses a {@code gs://<bucket>/<objectId>} URI into a two-element array
+     * {@code [bucket, objectId]}, or returns {@code null} if the path does not match.
+     */
+    private String[] parseGsFilePath(String filePath) {
+        if (filePath == null || !filePath.startsWith("gs://")) {
+            return null;
+        }
+        String withoutScheme = filePath.substring("gs://".length());
+        int slash = withoutScheme.indexOf('/');
+        if (slash <= 0 || slash >= withoutScheme.length() - 1) {
+            return null;
+        }
+        String bucket = withoutScheme.substring(0, slash);
+        String objectId = withoutScheme.substring(slash + 1);
+        return new String[]{bucket, objectId};
+    }
+
+    private boolean isDuplicateChunk(PipelineRun currentRun, PipelineRun.Chunk incoming) {
+        if (currentRun == null || incoming == null || currentRun.chunks() == null) {
+            return false;
+        }
+        for (PipelineRun.Chunk existing : currentRun.chunks()) {
+            if (existing == null) {
+                continue;
+            }
+            if (incoming.messageId() != null
+                    && incoming.messageId().equals(existing.messageId())) {
+                return true;
+            }
+            if (incoming.chunkIndex() != null
+                    && incoming.chunkIndex().equals(existing.chunkIndex())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // -- Parser output (worker-messaging-request) ---------------------------------------
@@ -159,13 +234,29 @@ public final class PipelineProjection {
             nextStatus = PipelineItemStatus.PARSED;
         }
 
+        String resolvedEntity = resolveParsedEntity(parsedXml);
+
         return new ParserOutputResult(
                 fileName,
                 correlationId,
-                parsedXml.entity(),
+                resolvedEntity,
                 parsed,
                 nextStatus,
                 event.publishTime());
+    }
+
+    private String resolveParsedEntity(ParsedXmlData parsedXml) {
+        if (parsedXml == null) {
+            return null;
+        }
+        String entity = parsedXml.entity();
+        if ("Batch".equalsIgnoreCase(entity) && parsedXml.data() != null) {
+            Object itemEl = parsedXml.data().get("itemElement");
+            if (itemEl instanceof String itemElement && !itemElement.isBlank()) {
+                return "productPrice".equalsIgnoreCase(itemElement) ? "prices" : itemElement;
+            }
+        }
+        return entity;
     }
 
     // -- Messaging response -------------------------------------------------------------
@@ -229,19 +320,31 @@ public final class PipelineProjection {
      * fully populated or {@code responded < expectedItems}); otherwise returns the
      * {@code COMPLETED} / {@code PARTIAL} status that the adapter should {@code $set}.
      *
-     * <ul>
-     *   <li>{@code counters == null || expectedItems == null || expectedItems <= 0} →
-     *       empty.</li>
-     *   <li>{@code responded < expectedItems} → empty (wait for more responses).</li>
-     *   <li>{@code accepted >= expectedItems} → {@code COMPLETED}.</li>
-     *   <li>otherwise → {@code PARTIAL} (all responses in but not all accepted).</li>
-     * </ul>
+     * <p>For batch-based entities ({@code prices} / {@code productPrice}), {@code expectedItems}
+     * reflects lines in the {@code .dat} file while {@code parsed} and {@code responded} count
+     * XML batches. Batch runs reconcile once all declared chunks have arrived and
+     * {@code parsed > 0 && responded >= parsed}, transitioning to {@code COMPLETED} when
+     * {@code accepted >= parsed} or {@code PARTIAL} when any batch failed ({@code accepted < parsed}).
      */
     public Optional<PipelineRunStatus> reconcileRunStatus(PipelineRun run) {
         if (run == null || run.counters() == null) {
             return Optional.empty();
         }
         PipelineRun.Counters c = run.counters();
+        if (isBatchEntity(run.entity())) {
+            if (!allExpectedChunksReceived(run)) {
+                return Optional.empty();
+            }
+            int parsed = c.parsed() == null ? 0 : c.parsed();
+            int responded = c.responded() == null ? 0 : c.responded();
+            int accepted = c.accepted() == null ? 0 : c.accepted();
+            if (parsed <= 0 || responded < parsed) {
+                return Optional.empty();
+            }
+            return Optional.of(accepted >= parsed
+                    ? PipelineRunStatus.COMPLETED
+                    : PipelineRunStatus.PARTIAL);
+        }
         Integer expected = c.expectedItems();
         if (expected == null || expected <= 0) {
             return Optional.empty();
@@ -254,6 +357,27 @@ public final class PipelineProjection {
         return Optional.of(accepted >= expected
                 ? PipelineRunStatus.COMPLETED
                 : PipelineRunStatus.PARTIAL);
+    }
+
+    private boolean isBatchEntity(String entity) {
+        return "prices".equalsIgnoreCase(entity) || "productPrice".equalsIgnoreCase(entity);
+    }
+
+    private boolean allExpectedChunksReceived(PipelineRun run) {
+        List<PipelineRun.Chunk> chunks = run.chunks();
+        if (chunks == null || chunks.isEmpty()) {
+            return true;
+        }
+        int maxTotalChunks = 0;
+        for (PipelineRun.Chunk chunk : chunks) {
+            if (chunk != null && chunk.totalChunkCount() != null && chunk.totalChunkCount() > maxTotalChunks) {
+                maxTotalChunks = chunk.totalChunkCount();
+            }
+        }
+        if (maxTotalChunks <= 1) {
+            return true;
+        }
+        return chunks.size() >= maxTotalChunks;
     }
 
     // -- Pure helpers -------------------------------------------------------------------
@@ -270,5 +394,16 @@ public final class PipelineProjection {
         }
         int slash = objectId.indexOf('/');
         return slash > 0 ? objectId.substring(0, slash) : objectId;
+    }
+
+    private String inferEntityFromListener(String listener) {
+        if (listener == null) {
+            return null;
+        }
+        String prefix = "orchestrator-";
+        if (listener.startsWith(prefix) && listener.length() > prefix.length()) {
+            return listener.substring(prefix.length());
+        }
+        return null;
     }
 }

@@ -171,6 +171,95 @@ class PipelineProjectionTest {
         assertThat(o.entity()).isEqualTo("singlefile.dat");
     }
 
+    @Test
+    void orchestratorMultiChunkAccumulatesNewChunkAndPreservesInProgressStatus() {
+        PipelineEvent event = new PipelineEvent(
+                "hex-orch-c1",
+                "orchestrator-prices",
+                PipelineStage.ORCHESTRATOR,
+                "orch-msg-c1",
+                "cid-prices-multi",
+                null,
+                "prices",
+                Map.of("x-source-bucket", "bk", "x-source-object-id", "prices/precios.dat"),
+                null,
+                NOW,
+                NOW);
+        PipelineRun.Chunk chunk0 = new PipelineRun.Chunk(0, 2, 1, 500, "prices/precios.dat", "orch-msg-c0");
+        PipelineRun.Chunk chunk1 = new PipelineRun.Chunk(1, 2, 501, 1000, "prices/precios.dat", "orch-msg-c1");
+        PipelineRun existingInProgress = new PipelineRun(
+                "cid-prices-multi", "prices", null, List.of(chunk0),
+                new PipelineRun.Counters(500, 2, 0, 0),
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+
+        PipelineProjectionContext ctx = new PipelineProjectionContext(
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.of(chunk1), Optional.of(existingInProgress));
+
+        OrchestratorResult o = (OrchestratorResult) projection.project(event, ctx);
+
+        assertThat(o.entity()).isEqualTo("prices");
+        assertThat(o.expectedItemsInc()).isEqualTo(500);
+        assertThat(o.nextStatus()).isEqualTo(PipelineRunStatus.IN_PROGRESS);
+        assertThat(o.chunk()).isSameAs(chunk1);
+    }
+
+    @Test
+    void orchestratorDuplicateChunkDoesNotDoubleIncrementExpectedItems() {
+        PipelineEvent event = coreEvent("hex-orch-dup", "orch-msg-c0",
+                PipelineStage.ORCHESTRATOR, "cid-prices-dup", null,
+                Map.of("x-source-object-id", "prices/precios.dat"));
+        PipelineRun.Chunk chunk0 = new PipelineRun.Chunk(0, 2, 1, 500, "prices/precios.dat", "orch-msg-c0");
+        PipelineRun existing = new PipelineRun(
+                "cid-prices-dup", "prices", null, List.of(chunk0),
+                new PipelineRun.Counters(500, 0, 0, 0),
+                PipelineRunStatus.DISPATCHED, NOW, NOW, NOW, null);
+
+        PipelineProjectionContext ctx = new PipelineProjectionContext(
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.of(chunk0), Optional.of(existing));
+
+        OrchestratorResult o = (OrchestratorResult) projection.project(event, ctx);
+
+        assertThat(o.expectedItemsInc()).isEqualTo(0);
+    }
+
+    @Test
+    void orchestratorWithEmptyAttributesParsesGsFilePathFromChunkAndUploadInfo() {
+        PipelineEvent event = new PipelineEvent(
+                "hex-orch-prices-gs",
+                "orchestrator-prices",
+                PipelineStage.ORCHESTRATOR,
+                "22192992583147935",
+                "bc631bfe-eaad-47da-91da-0143a1b32c5d",
+                null,
+                null,
+                Map.of(),
+                null,
+                NOW,
+                NOW);
+        PipelineRun.Chunk chunk = new PipelineRun.Chunk(
+                0, 1, 1, 5,
+                "gs://crp-dev-sis-posbcs-bkt01/prices/precios_skus_test_11campos_v2_delta.dat",
+                "22192992583147935");
+        UploadInfo uploadInfo = new UploadInfo(
+                "hex-gcs-1", NOW, 288L, "dCpn3A3FMZRtxYSY0YmlDw==",
+                "22196285281084395", "1793645144157221");
+        PipelineProjectionContext ctx = new PipelineProjectionContext(
+                Optional.empty(), Optional.of(uploadInfo), Optional.empty(),
+                Optional.empty(), Optional.of(chunk), Optional.empty());
+
+        OrchestratorResult o = (OrchestratorResult) projection.project(event, ctx);
+
+        assertThat(o.entity()).isEqualTo("prices");
+        assertThat(o.expectedItemsInc()).isEqualTo(5);
+        assertThat(o.source().bucket()).isEqualTo("crp-dev-sis-posbcs-bkt01");
+        assertThat(o.source().objectId()).isEqualTo("prices/precios_skus_test_11campos_v2_delta.dat");
+        assertThat(o.source().gcsMessageId()).isEqualTo("22196285281084395");
+        assertThat(o.source().generation()).isEqualTo("1793645144157221");
+        assertThat(o.source().size()).isEqualTo(288L);
+    }
+
     // -- projectParserOutput ------------------------------------------------------------
 
     @Test
@@ -252,6 +341,30 @@ class PipelineProjectionTest {
         ParserOutputResult p = (ParserOutputResult) projection.project(event, ctx);
 
         assertThat(p.entity()).isEqualTo("myCustomEntity");
+    }
+
+    @Test
+    void parserOutputBatchProductPriceResolvesPricesEntity() {
+        PipelineEvent event = coreEvent("hex-par-batch", "par-batch",
+                PipelineStage.WORKER_MESSAGING_REQUEST, "cid-prices", "price-batch-0-0.xml");
+        ParsedXmlData batchXml = new ParsedXmlData("Batch", Map.of(
+                "rootElement", "Batch",
+                "isBatch", true,
+                "itemElement", "productPrice",
+                "skuCount", 3,
+                "skus", List.of("1033795447", "1033795455", "1033795463")));
+        PipelineProjectionContext ctx = new PipelineProjectionContext(
+                Optional.empty(), Optional.empty(),
+                Optional.of(batchXml),
+                Optional.empty(), Optional.empty());
+
+        ParserOutputResult p = (ParserOutputResult) projection.project(event, ctx);
+
+        assertThat(p.entity()).isEqualTo("prices");
+        assertThat(p.parsed().data())
+                .containsEntry("isBatch", true)
+                .containsEntry("itemElement", "productPrice")
+                .containsEntry("skuCount", 3);
     }
 
     @Test
@@ -446,6 +559,43 @@ class PipelineProjectionTest {
         PipelineRun run = runWithCounters(c);
 
         assertThat(projection.reconcileRunStatus(run)).isEmpty();
+    }
+
+    @Test
+    void reconcilePricesBatchRunCompletesWhenRespondedReachesParsedEvenBelowExpectedLines() {
+        // In prices, expectedItems counts lines in the .dat (e.g. 500) while parsed/responded
+        // count XML batches (e.g. 2 batches of 3 SKUs).
+        PipelineRun.Counters c = new PipelineRun.Counters(500, 2, 2, 6);
+        PipelineRun run = new PipelineRun("cid-prices", "prices", null, List.of(), c,
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+
+        assertThat(projection.reconcileRunStatus(run))
+                .contains(PipelineRunStatus.COMPLETED);
+    }
+
+    @Test
+    void reconcilePricesBatchRunReturnsPartialWhenSomeBatchesFailed() {
+        PipelineRun.Counters c = new PipelineRun.Counters(500, 3, 3, 1);
+        PipelineRun run = new PipelineRun("cid-prices-partial", "prices", null, List.of(), c,
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+
+        assertThat(projection.reconcileRunStatus(run))
+                .contains(PipelineRunStatus.PARTIAL);
+    }
+
+    @Test
+    void reconcilePricesBatchRunWaitsUntilAllResponsesAndDeclaredChunksArrive() {
+        PipelineRun.Counters pendingResponses = new PipelineRun.Counters(500, 3, 2, 6);
+        PipelineRun runPending = new PipelineRun("cid-prices-wait", "prices", null, List.of(),
+                pendingResponses, PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+        assertThat(projection.reconcileRunStatus(runPending)).isEmpty();
+
+        // Multi-chunk run where chunk 0 of 2 finished before chunk 1 was registered:
+        PipelineRun.Chunk chunk0Of2 = new PipelineRun.Chunk(0, 2, 1, 250, "prices/f.dat", "m-0");
+        PipelineRun.Counters chunk0Done = new PipelineRun.Counters(250, 2, 2, 6);
+        PipelineRun runMissingChunk = new PipelineRun("cid-prices-chunks", "prices", null,
+                List.of(chunk0Of2), chunk0Done, PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+        assertThat(projection.reconcileRunStatus(runMissingChunk)).isEmpty();
     }
 
     // -- helpers ------------------------------------------------------------------------

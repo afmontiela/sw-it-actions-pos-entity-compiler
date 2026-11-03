@@ -84,6 +84,25 @@ class MongoPipelineItemRepositoryAdapterTest {
         assertTrue(adapter.findById("missing.xml").isEmpty());
     }
 
+    @Test
+    void findByCorrelationIdAndFileNameDelegatesWithCompositeId() {
+        var doc = new org.poscompiler.liverflow.shared.persistence.model.PipelineItem();
+        doc.setId("cid-1:price-batch-0-0.xml");
+        doc.setFileName("price-batch-0-0.xml");
+        doc.setCorrelationId("cid-1");
+        doc.setStatus(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.Status.ACCEPTED);
+        when(mongoTemplate.findById("cid-1:price-batch-0-0.xml",
+                org.poscompiler.liverflow.shared.persistence.model.PipelineItem.class))
+                .thenReturn(doc);
+
+        Optional<PipelineItem> result = adapter.findByCorrelationIdAndFileName("cid-1", "price-batch-0-0.xml");
+
+        assertTrue(result.isPresent());
+        assertEquals("price-batch-0-0.xml", result.get().fileName());
+        assertEquals("cid-1", result.get().correlationId());
+        assertEquals(PipelineItemStatus.ACCEPTED, result.get().status());
+    }
+
     // -- upsertFromParserOutput ------------------------------------------------------
 
     @Test
@@ -102,15 +121,16 @@ class MongoPipelineItemRepositoryAdapterTest {
         verify(mongoTemplate).upsert(queryCaptor.capture(), updateCaptor.capture(),
                 eq(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.class));
 
-        assertEquals("file-p.xml", queryCaptor.getValue().getQueryObject().get("_id"));
+        assertEquals("cid-1:file-p.xml", queryCaptor.getValue().getQueryObject().get("_id"));
 
         Document update = updateCaptor.getValue().getUpdateObject();
         Document setOnInsert = (Document) update.get("$setOnInsert");
-        assertEquals("file-p.xml", setOnInsert.get("_id"));
+        assertEquals("cid-1:file-p.xml", setOnInsert.get("_id"));
         assertNotNull(setOnInsert.get("responses"));
         assertEquals(0, setOnInsert.get("responseCount"));
 
         Document set = (Document) update.get("$set");
+        assertEquals("file-p.xml", set.get("fileName"));
         assertEquals("cid-1", set.get("correlationId"));
         assertEquals("exchangeRate", set.get("entity"));
         assertEquals(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.Status.PARSED,
@@ -181,14 +201,14 @@ class MongoPipelineItemRepositoryAdapterTest {
                 eq(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.class));
 
         Document queryDoc = queryCaptor.getValue().getQueryObject();
-        assertEquals("file-r.xml", queryDoc.get("_id"));
+        assertEquals("cid-r:file-r.xml", queryDoc.get("_id"));
         Document responsesMessageIdFilter = (Document) queryDoc.get("responses.messageId");
         assertNotNull(responsesMessageIdFilter);
         assertEquals("resp-xyz", responsesMessageIdFilter.get("$ne"));
 
         Document update = updateCaptor.getValue().getUpdateObject();
         Document setOnInsert = (Document) update.get("$setOnInsert");
-        assertEquals("file-r.xml", setOnInsert.get("_id"));
+        assertEquals("cid-r:file-r.xml", setOnInsert.get("_id"));
 
         Document push = (Document) update.get("$push");
         assertNotNull(push.get("responses"));
@@ -197,6 +217,7 @@ class MongoPipelineItemRepositoryAdapterTest {
         assertEquals(1, inc.get("responseCount"));
 
         Document set = (Document) update.get("$set");
+        assertEquals("file-r.xml", set.get("fileName"));
         assertEquals("cid-r", set.get("correlationId"));
         assertEquals(Instant.parse("2026-10-16T12:00:01Z"), set.get("updatedAt"));
     }
@@ -205,6 +226,22 @@ class MongoPipelineItemRepositoryAdapterTest {
 
     @Test
     void updateStatusDelegatesWithMappedEnum() {
+        adapter.updateStatus("cid-s", "file-s.xml", PipelineItemStatus.REJECTED);
+
+        ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
+        ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).updateFirst(queryCaptor.capture(), updateCaptor.capture(),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.class));
+
+        assertEquals("cid-s:file-s.xml", queryCaptor.getValue().getQueryObject().get("_id"));
+
+        Document set = (Document) updateCaptor.getValue().getUpdateObject().get("$set");
+        assertEquals(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.Status.REJECTED,
+                set.get("status"));
+    }
+
+    @Test
+    void updateStatusByFileNameMatchesOrCriteria() {
         adapter.updateStatus("file-s.xml", PipelineItemStatus.REJECTED);
 
         ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
@@ -212,7 +249,7 @@ class MongoPipelineItemRepositoryAdapterTest {
         verify(mongoTemplate).updateFirst(queryCaptor.capture(), updateCaptor.capture(),
                 eq(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.class));
 
-        assertEquals("file-s.xml", queryCaptor.getValue().getQueryObject().get("_id"));
+        assertNotNull(queryCaptor.getValue().getQueryObject().get("$or"));
 
         Document set = (Document) updateCaptor.getValue().getUpdateObject().get("$set");
         assertEquals(org.poscompiler.liverflow.shared.persistence.model.PipelineItem.Status.REJECTED,

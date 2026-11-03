@@ -26,6 +26,7 @@ import org.springframework.context.annotation.Import;
         "GCP_PROJECT_ID=test-project",
         "GCS_UPLOAD_SUBSCRIPTION_ID=test-sub",
         "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orch-exrates",
+        "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
         "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
         "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
         "MONGODB_URI=mongodb://localhost:27017/test",

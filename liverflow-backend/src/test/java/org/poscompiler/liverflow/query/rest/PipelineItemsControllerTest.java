@@ -15,22 +15,17 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.poscompiler.liverflow.query.core.port.in.QueryPipelineItemUseCase;
 import org.poscompiler.liverflow.shared.core.model.PipelineItem;
 import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
-import org.poscompiler.liverflow.query.core.port.in.QueryPipelineItemUseCase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * Verifies the {@link PipelineItemsController} path-regex workaround (see the
- * {@code {fileName:.+}} gotcha in AGENTS.md): a filename ending in {@code .xml} must
- * round-trip to the use case with the extension intact.
- *
- * <p>Fase 6 re-wiring: the controller now depends on {@link QueryPipelineItemUseCase};
- * the previous {@code PipelineItemRepository} dependency is gone. Tests stub the use case
- * directly.
+ * Verifies the {@link PipelineItemsController} path-regex workaround and optional
+ * {@code ?correlationId=} query parameter.
  */
 @SpringBootTest(
         webEnvironment = RANDOM_PORT,
@@ -38,6 +33,7 @@ import org.springframework.context.annotation.Import;
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-sub",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orch-exrates",
+                "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
                 "MONGODB_URI=mongodb://localhost:27017/test",
@@ -74,7 +70,21 @@ class PipelineItemsControllerTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("\"fileName\":\"" + fileName + "\""), response.body());
-        verify(useCase).findById(fileName); // confirms the ".xml" wasn't truncated
+        verify(useCase).findById(fileName);
+    }
+
+    @Test
+    void delegatesToFindByCorrelationIdAndFileNameWhenQueryParamProvided() throws Exception {
+        String fileName = "price-batch-0-0.xml";
+        String cid = "corr-prices-1";
+        PipelineItem item = sampleAcceptedItem(fileName, cid, null, List.of());
+        when(useCase.findByCorrelationIdAndFileName(cid, fileName)).thenReturn(Optional.of(item));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/items/" + fileName + "?correlationId=" + cid);
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("\"correlationId\":\"" + cid + "\""), response.body());
+        verify(useCase).findByCorrelationIdAndFileName(cid, fileName);
     }
 
     @Test
@@ -141,8 +151,6 @@ class PipelineItemsControllerTest {
 
         assertEquals(200, response.statusCode());
         String body = response.body();
-        // Both the parsed.eventId and the single response's eventId are serialized as null,
-        // producing the sequence `"eventId":null` twice.
         int firstIdx = body.indexOf("\"eventId\":null");
         int secondIdx = body.indexOf("\"eventId\":null", firstIdx + 1);
         assertTrue(firstIdx >= 0 && secondIdx > firstIdx,
