@@ -11,6 +11,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 import org.poscompiler.liverflow.shared.core.model.ResponseAck;
 import org.poscompiler.liverflow.shared.core.model.UploadInfo;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult.IfResponseAdded;
@@ -68,6 +69,7 @@ public final class PipelineProjection {
             case ORCHESTRATOR -> projectOrchestrator(event, context);
             case WORKER_MESSAGING_REQUEST -> projectParserOutput(event, context);
             case WORKER_MESSAGING_RESPONSE -> projectMessagingResponse(event, context);
+            case DLQ -> projectDlq(event);
         };
     }
 
@@ -292,6 +294,23 @@ public final class PipelineProjection {
                 ifAdded);
     }
 
+    // -- Dead-Letter Queue (DLQ) --------------------------------------------------------
+
+    private PipelineProjectionResult projectDlq(PipelineEvent event) {
+        String correlationId = event.correlationId();
+        if (correlationId == null || correlationId.isBlank()) {
+            return new NoOpResult("dlq event without correlationId");
+        }
+        String entity = event.moduleName();
+        if (entity == null || entity.isBlank()) {
+            entity = inferEntityFromListener(event.listener());
+        }
+        return new DlqResult(
+                correlationId,
+                entity,
+                event.publishTime());
+    }
+
     // -- Helpers (public: adapter calls them for post-write status decisions) -----------
 
     /**
@@ -406,7 +425,11 @@ public final class PipelineProjection {
         }
         String prefix = "orchestrator-";
         if (listener.startsWith(prefix) && listener.length() > prefix.length()) {
-            return listener.substring(prefix.length());
+            String suffix = listener.substring(prefix.length());
+            if (suffix.endsWith("-dlq") && suffix.length() > "-dlq".length()) {
+                suffix = suffix.substring(0, suffix.length() - "-dlq".length());
+            }
+            return suffix;
         }
         return null;
     }

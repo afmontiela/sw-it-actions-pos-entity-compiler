@@ -31,10 +31,7 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 
 /**
- * Unit tests for {@link MongoPipelineEventRepositoryAdapter}. Uses Mockito for
- * {@link MongoTemplate} and {@link PipelineEventRepository}; the mapper is used real
- * ({@link PipelineEventDocumentMapper} is a stateless component). End-to-end dedup against
- * a real Mongo is exercised by {@code PipelineMongoIntegrationTest}.
+ * Unit tests for {@link MongoPipelineEventRepositoryAdapter}.
  */
 class MongoPipelineEventRepositoryAdapterTest {
 
@@ -223,5 +220,48 @@ class MongoPipelineEventRepositoryAdapterTest {
         assertFalse(adapter.findByStageAndMessageId(null, "msg-1").isPresent());
         assertFalse(adapter.findByStageAndMessageId(PipelineStage.GCS_UPLOAD, null).isPresent());
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void recordRepublishAtomicallySetsFieldsAndIncrementsRepublishCount() {
+        ObjectId id = new ObjectId();
+        Instant republishedAt = Instant.parse("2026-11-03T12:30:00Z");
+
+        org.poscompiler.liverflow.shared.persistence.model.PipelineEvent updatedDoc =
+                new org.poscompiler.liverflow.shared.persistence.model.PipelineEvent();
+        updatedDoc.setId(id);
+        updatedDoc.setListener("orchestrator-prices-dlq");
+        updatedDoc.setStage(org.poscompiler.liverflow.shared.persistence.model.PipelineStage.DLQ);
+        updatedDoc.setMessageId("msg-dlq-1");
+        updatedDoc.setRepublishedAt(republishedAt);
+        updatedDoc.setRepublishedMessageId("msg-repub-99");
+        updatedDoc.setRepublishCount(1);
+
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class),
+                any(FindAndModifyOptions.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineEvent.class)))
+                .thenReturn(updatedDoc);
+
+        Optional<PipelineEvent> result = adapter.recordRepublish(
+                id.toHexString(), republishedAt, "msg-repub-99");
+
+        assertTrue(result.isPresent());
+        assertEquals(republishedAt, result.get().republishedAt());
+        assertEquals("msg-repub-99", result.get().republishedMessageId());
+        assertEquals(1, result.get().republishCount());
+
+        ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).findAndModify(any(Query.class), updateCaptor.capture(),
+                any(FindAndModifyOptions.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineEvent.class));
+
+        Document updateObj = updateCaptor.getValue().getUpdateObject();
+        Document set = (Document) updateObj.get("$set");
+        Document inc = (Document) updateObj.get("$inc");
+        assertNotNull(set);
+        assertNotNull(inc);
+        assertEquals(republishedAt, set.get("republishedAt"));
+        assertEquals("msg-repub-99", set.get("republishedMessageId"));
+        assertEquals(1, inc.get("republishCount"));
     }
 }

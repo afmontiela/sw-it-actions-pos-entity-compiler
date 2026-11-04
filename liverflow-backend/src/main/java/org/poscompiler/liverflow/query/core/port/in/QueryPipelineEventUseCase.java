@@ -7,15 +7,8 @@ import org.poscompiler.liverflow.shared.core.port.in.PageOf;
 import org.poscompiler.liverflow.shared.core.port.in.EventListCriteria;
 
 /**
- * Inbound port — read operations on {@link PipelineEvent} aggregates. Routes
- * {@code rest.PipelineEventsController} through the core.
- *
- * <p>Fase 6 extends the Fase 1 stub with {@link #list(EventListCriteria)}, the paginated
- * listing backing {@code GET /api/pipeline/events}. The listing is always filtered: the
- * {@link EventListCriteria} compact constructor enforces "at least one of correlationId,
- * listener, stage must be present" as a domain invariant (defence in depth with the REST
- * controller's own 400-handling — see Fase 6 design D5). Rationale: {@code pipelineEvents}
- * is append-only and grows unboundedly, so an unfiltered scan would degrade the collection.
+ * Inbound port — read and operator-retry operations on {@link PipelineEvent} aggregates.
+ * Routes {@code rest.PipelineEventsController} through the core.
  */
 public interface QueryPipelineEventUseCase {
 
@@ -28,15 +21,23 @@ public interface QueryPipelineEventUseCase {
     Optional<PipelineEvent> findById(String id);
 
     /**
-     * Paginated listing of events sorted by {@code publishTime ASC}. The REST controller
-     * is expected to pre-validate "at least one filter" with the byte-exact message
-     * pinned by {@code PipelineEventsControllerTest} before building the criteria; this
-     * use case trusts the {@link EventListCriteria} invariant and performs no additional
-     * validation.
-     *
-     * @param criteria filter + pagination; never {@code null}; already validated by its
-     *                 compact constructor
-     * @return a non-null {@link PageOf}; {@code items} may be empty when no events match
+     * Paginated listing of events sorted by {@code publishTime ASC}.
      */
     PageOf<PipelineEvent> list(EventListCriteria criteria);
+
+    /**
+     * Republishes a {@code DLQ}-stage event back to its corresponding principal Pub/Sub
+     * topic, stripping {@code CloudPubSubDeadLetter*} attributes and adding
+     * {@code x-dlq-republished-from-event-id} and {@code x-dlq-republished-at}, then
+     * atomically records the republish metadata on the persisted event.
+     *
+     * @param id 24-character hex id of the DLQ event
+     * @return {@link Optional#empty()} if the event does not exist (translated to 404),
+     *         or the updated {@link PipelineEvent}
+     * @throws IllegalArgumentException if the event exists but its stage is not {@code DLQ}
+     *                                  (translated to 400 Bad Request)
+     */
+    default Optional<PipelineEvent> republishDlqEvent(String id) {
+        return Optional.empty();
+    }
 }

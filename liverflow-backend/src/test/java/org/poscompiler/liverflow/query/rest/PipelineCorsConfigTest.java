@@ -28,6 +28,8 @@ import org.springframework.context.annotation.Import;
         "GCS_UPLOAD_SUBSCRIPTION_ID=test-sub",
         "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orch-exrates",
         "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
+        "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=test-orch-prices-dlq",
+        "ORCHESTRATOR_PRICES_TOPIC_ID=test-orch-prices-topic",
         "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
         "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
         "MONGODB_URI=mongodb://localhost:27017/test",

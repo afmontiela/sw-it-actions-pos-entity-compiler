@@ -79,9 +79,14 @@ monitor:
       orchestrator-prices:
         subscription-id: ${ORCHESTRATOR_PRICES_SUBSCRIPTION_ID}
         handler: pricesOrchestratorEventHandler
+      orchestrator-prices-dlq:
+        subscription-id: ${ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID}
+        handler: pricesOrchestratorDlqEventHandler
       worker-messaging-request:
         subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}
         handler: workerMessagingRequestEventHandler
       worker-messaging-response:
         subscription-id: ${WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID}
         handler: workerMessagingResponseEventHandler
+    dlq-republish-topics:
+      orchestrator-prices-dlq: ${ORCHESTRATOR_PRICES_TOPIC_ID}

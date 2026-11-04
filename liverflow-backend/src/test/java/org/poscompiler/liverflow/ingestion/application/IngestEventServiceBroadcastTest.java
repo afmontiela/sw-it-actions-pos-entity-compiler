@@ -1,11 +1,13 @@
 package org.poscompiler.liverflow.ingestion.application;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -15,9 +17,11 @@ import java.util.Optional;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.poscompiler.liverflow.shared.core.model.IncomingMessage;
 import org.poscompiler.liverflow.shared.core.model.PipelineEvent;
 import org.poscompiler.liverflow.shared.core.model.PipelineItem;
 import org.poscompiler.liverflow.shared.core.model.PipelineItemStatus;
+import org.poscompiler.liverflow.shared.core.model.PipelineRunCounter;
 import org.poscompiler.liverflow.shared.core.model.PipelineStage;
 import org.poscompiler.liverflow.shared.core.port.out.DomainEventPublisherPort;
 import org.poscompiler.liverflow.shared.core.port.out.PipelineEventRepositoryPort;
@@ -182,6 +186,38 @@ class IngestEventServiceBroadcastTest {
         verify(eventPublisher, never()).runUpdated(any());
     }
 
+    // -- applyDlq -----------------------------------------------------------------------
+
+    @Test
+    void dlqWithCorrelationIdIncrementsCounterAndBroadcastsRunUpdated() {
+        Instant publishTime = Instant.parse("2026-10-15T14:52:00Z");
+        when(eventPort.append(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        IncomingMessage msg = new IncomingMessage(
+                "dlq-msg-1",
+                publishTime,
+                "{\"correlationId\":\"cid-dlq-json\",\"entity\":\"prices\"}".getBytes(StandardCharsets.UTF_8),
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"));
+
+        service.ingest(msg, "orchestrator-prices-dlq", PipelineStage.DLQ);
+
+        verify(runPort).incrementCounter(
+                eq("cid-dlq-json"),
+                eq(PipelineRunCounter.DLQ),
+                eq(1),
+                eq(publishTime),
+                eq("prices"));
+        verify(eventPublisher).runUpdated("cid-dlq-json");
+    }
+
+    @Test
+    void dlqWithoutCorrelationIdDoesNotBroadcast() {
+        service.applyDlq(event("dlq-msg-no-cid", PipelineStage.DLQ, null, null));
+
+        verify(runPort, never()).incrementCounter(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any());
+        verify(eventPublisher, never()).runUpdated(any());
+    }
+
     // -- helpers ------------------------------------------------------------------------
 
     private static PipelineEvent event(String messageId, PipelineStage stage,
@@ -256,6 +292,7 @@ class IngestEventServiceBroadcastTest {
             case ORCHESTRATOR -> "orchestrator-exrates";
             case WORKER_MESSAGING_REQUEST -> "worker-messaging-request";
             case WORKER_MESSAGING_RESPONSE -> "worker-messaging-response";
+            case DLQ -> "orchestrator-prices-dlq";
         };
     }
 }

@@ -1,19 +1,37 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useDispatch } from "react-redux";
+import type { AppDispatch } from "@/app/store";
 import {
   extractErrorMessage,
   isNotFound,
   useGetEventByIdQuery,
+  useRepublishDlqEventMutation,
 } from "@/api/apiSlice";
+import type { PipelineEventResponse } from "@/api/types";
 import { buildRunItemRoutePath } from "@/app/routes";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardAccentBar, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
+import {
+  Card,
+  CardAccentBar,
+  CardBody,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
 import { CodeBlock, type CodeBlockLanguage } from "@/components/ui/CodeBlock";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { KeyValueTable } from "@/components/ui/KeyValueTable";
 import { Spinner } from "@/components/ui/Spinner";
 import { NotFound } from "@/components/layout/NotFound";
+import {
+  DlqRepublishStatusBadge,
+  getDeadLetterDeliveryCount,
+  getDeadLetterSourceSubscription,
+  isDlqEventRepublished,
+} from "@/features/dlq/DlqDashboard";
+import { showToast } from "@/features/toast/toastSlice";
 import { useGlobalErrorToast } from "@/features/toast/useGlobalErrorToast";
 import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
 import { copyToClipboard } from "@/utils/clipboard";
@@ -24,10 +42,13 @@ import {
   prettyPrintForStage,
 } from "@/utils/prettyPrint";
 
-function languageForStage(stage: string | null | undefined): CodeBlockLanguage {
+export function languageForStage(
+  stage: string | null | undefined,
+): CodeBlockLanguage {
   switch (stage) {
     case "GCS_UPLOAD":
     case "ORCHESTRATOR":
+    case "DLQ":
     case "WORKER_MESSAGING_RESPONSE":
       return "json";
     case "WORKER_MESSAGING_REQUEST":
@@ -37,11 +58,132 @@ function languageForStage(stage: string | null | undefined): CodeBlockLanguage {
   }
 }
 
+export function DlqEventDiagnosticsCard({
+  event,
+  isRepublishing,
+  onRepublish,
+}: {
+  event: PipelineEventResponse;
+  isRepublishing?: boolean;
+  onRepublish?: () => void;
+}) {
+  if (event.stage !== "DLQ") return null;
+
+  const deliveryCount = getDeadLetterDeliveryCount(event.attributes);
+  const sourceSubscription = getDeadLetterSourceSubscription(event.attributes);
+  const sourceProject =
+    event.attributes?.CloudPubSubDeadLetterSourceSubscriptionProject ?? "—";
+  const sourceTopicPublishTime =
+    event.attributes?.CloudPubSubDeadLetterSourceTopicPublishTime ?? "—";
+  const republished = isDlqEventRepublished(event);
+
+  return (
+    <Card
+      className="border-status-danger/40"
+      data-testid="dlq-event-diagnostics-card"
+    >
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <CardAccentBar />
+          <CardTitle>Diagnóstico Dead-Letter Queue (DLQ)</CardTitle>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge kind="danger">
+            {deliveryCount === "—" ? "DLQ" : `${deliveryCount} intentos fallidos`}
+          </Badge>
+          <DlqRepublishStatusBadge event={event} />
+        </div>
+      </CardHeader>
+      <CardBody className="flex flex-col gap-4">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Intentos de entrega (CloudPubSubDeadLetterSourceDeliveryCount)
+            </dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-status-danger">
+              {deliveryCount}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Suscripción origen (CloudPubSubDeadLetterSourceSubscription)
+            </dt>
+            <dd className="mt-0.5 break-all font-mono text-foreground">
+              {sourceSubscription}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Proyecto GCP (CloudPubSubDeadLetterSourceSubscriptionProject)
+            </dt>
+            <dd className="mt-0.5 font-mono text-foreground">{sourceProject}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Publicación en tópico origen (CloudPubSubDeadLetterSourceTopicPublishTime)
+            </dt>
+            <dd className="mt-0.5 font-mono text-foreground">
+              {sourceTopicPublishTime}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Último reenvío al tópico principal
+            </dt>
+            <dd className="mt-0.5 font-mono text-foreground">
+              {event.republishedAt ? formatUtc(event.republishedAt) : "No reenviado"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-foreground-subtle">
+              Nuevo messageId publicado (republishedMessageId)
+            </dt>
+            <dd className="mt-0.5 break-all font-mono text-foreground">
+              {event.republishedMessageId ?? "—"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-contrast-soft pt-3">
+          <span className="text-xs text-foreground-muted">
+            Al reenviar, se eliminan los atributos{" "}
+            <code className="font-mono">CloudPubSubDeadLetter*</code> y se
+            publica el payload original en el tópico principal.
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/monitoring/dlq"
+              className="rounded-lg border border-border-default bg-background-raised px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:border-primary/40 hover:text-primary"
+            >
+              Ver bandeja DLQ
+            </Link>
+            <button
+              type="button"
+              disabled={isRepublishing}
+              onClick={onRepublish}
+              data-testid="event-detail-republish-btn"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-foreground-onPrimary shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isRepublishing
+                ? "Reenviando…"
+                : republished
+                  ? "Volver a reenviar al tópico principal"
+                  : "Reenviar al tópico principal"}
+            </button>
+          </div>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
 export function EventDetail() {
   const params = useParams<{ eventId: string }>();
+  const dispatch = useDispatch<AppDispatch>();
   const eventId = params.eventId ?? "";
 
   const query = useGetEventByIdQuery(eventId, { skip: !eventId });
+  const [republishDlqEvent, republishState] = useRepublishDlqEventMutation();
 
   useGlobalErrorToast({
     refetch: () => void query.refetch(),
@@ -98,7 +240,6 @@ export function EventDetail() {
     try {
       await copyToClipboard(pretty);
       setCopied(true);
-      // Reset del badge "Copiado" después de 2s
       setTimeout(() => setCopied(false), 2000);
     } catch (e) {
       setCopyError(e instanceof Error ? e.message : "No se pudo copiar");
@@ -109,9 +250,27 @@ export function EventDetail() {
     try {
       downloadBlob(pretty, fileName, mime);
     } catch (e) {
-      // Fallback: si el browser bloquea el download, intenta copiar al menos.
       // eslint-disable-next-line no-console
       console.warn("[EventDetail] download falló:", e);
+    }
+  };
+
+  const handleRepublish = async () => {
+    try {
+      const updated = await republishDlqEvent(event.id).unwrap();
+      dispatch(
+        showToast({
+          kind: "success",
+          message: `Mensaje reenviado al tópico principal (nuevo messageId: ${updated.republishedMessageId ?? "OK"}).`,
+        }),
+      );
+    } catch (err) {
+      dispatch(
+        showToast({
+          kind: "error",
+          message: `Error al reenviar mensaje DLQ: ${extractErrorMessage(err)}`,
+        }),
+      );
     }
   };
 
@@ -119,14 +278,25 @@ export function EventDetail() {
     <div className="flex flex-col gap-6">
       <div>
         <div className="flex items-center gap-3 text-xs font-semibold text-foreground-muted">
-          <Link to="/" className="transition-colors hover:text-primary">
+          <Link to="/monitoring" className="transition-colors hover:text-primary">
             ← Runs
           </Link>
+          {event.stage === "DLQ" && (
+            <>
+              <span className="text-foreground-subtle">·</span>
+              <Link
+                to="/monitoring/dlq"
+                className="text-status-danger transition-colors hover:underline"
+              >
+                Bandeja DLQ
+              </Link>
+            </>
+          )}
           {event.correlationId && (
             <>
               <span className="text-foreground-subtle">·</span>
               <Link
-                to={`/runs/${encodeURIComponent(event.correlationId)}`}
+                to={`/monitoring/runs/${encodeURIComponent(event.correlationId)}`}
                 className="font-mono transition-colors hover:text-primary"
               >
                 {event.correlationId}
@@ -140,7 +310,7 @@ export function EventDetail() {
                 to={
                   event.correlationId
                     ? buildRunItemRoutePath(event.correlationId, event.fileName)
-                    : `/items/${encodeURIComponent(event.fileName)}`
+                    : `/monitoring/items/${encodeURIComponent(event.fileName)}`
                 }
                 className="font-mono transition-colors hover:text-primary"
               >
@@ -161,9 +331,16 @@ export function EventDetail() {
               {event.stage}
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-white/85">
-              <span>listener: <span className="font-semibold text-foreground-onPrimary">{event.listener}</span></span>
+              <span>
+                listener:{" "}
+                <span className="font-semibold text-foreground-onPrimary">
+                  {event.listener}
+                </span>
+              </span>
               <span>·</span>
-              <span className="font-mono break-all">messageId: {event.messageId}</span>
+              <span className="font-mono break-all">
+                messageId: {event.messageId}
+              </span>
               {event.publishTime && (
                 <>
                   <span>·</span>
@@ -174,6 +351,12 @@ export function EventDetail() {
           </div>
         </div>
       </Card>
+
+      <DlqEventDiagnosticsCard
+        event={event}
+        isRepublishing={republishState.isLoading}
+        onRepublish={() => void handleRepublish()}
+      />
 
       <Card>
         <CardHeader>
@@ -190,6 +373,19 @@ export function EventDetail() {
               correlationId: event.correlationId,
               fileName: event.fileName,
               moduleName: event.moduleName,
+              ...(event.stage === "DLQ"
+                ? {
+                    republishCount:
+                      event.republishCount !== undefined &&
+                      event.republishCount !== null
+                        ? String(event.republishCount)
+                        : "0",
+                    republishedAt: event.republishedAt
+                      ? formatUtc(event.republishedAt)
+                      : null,
+                    republishedMessageId: event.republishedMessageId ?? null,
+                  }
+                : {}),
             }}
             emptyMessage="Este evento no trae metadata."
           />

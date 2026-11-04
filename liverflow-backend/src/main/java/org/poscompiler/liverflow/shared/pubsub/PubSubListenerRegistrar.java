@@ -30,7 +30,8 @@ import org.springframework.util.StringUtils;
  * entry declared in {@code application.yml} to its handler bean and starts a Pub/Sub
  * {@link Subscriber} per entry. Fails fast during context startup if a listener declares a
  * blank subscription id, references a non-existent handler bean, or cannot reach the
- * {@code RUNNING} state within 10 seconds (typically caused by invalid GCP credentials).
+ * {@code RUNNING} state within 10 seconds (typically caused by invalid GCP credentials),
+ * or if any configured {@code dlq-republish-topics} entry has a blank topic id.
  */
 @Component
 public class PubSubListenerRegistrar implements SmartInitializingSingleton, BeanFactoryAware {
@@ -57,9 +58,23 @@ public class PubSubListenerRegistrar implements SmartInitializingSingleton, Bean
 
     @Override
     public void afterSingletonsInstantiated() {
+        validateDlqRepublishTopics();
         for (Map.Entry<String, PubSubListenersProperties.ListenerDefinition> entry
                 : properties.getListeners().entrySet()) {
             registerOne(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void validateDlqRepublishTopics() {
+        for (Map.Entry<String, String> entry : properties.getDlqRepublishTopics().entrySet()) {
+            String listener = entry.getKey();
+            String topicId = entry.getValue();
+            if (!StringUtils.hasText(topicId)) {
+                throw new IllegalStateException(
+                        "DLQ republish topic for listener '" + listener
+                                + "' is blank (set monitor.pubsub.dlq-republish-topics."
+                                + listener + " or its env placeholder)");
+            }
         }
     }
 

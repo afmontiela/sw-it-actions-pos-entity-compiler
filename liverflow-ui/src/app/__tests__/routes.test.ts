@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildPrefixedRedirect, buildRunItemRoutePath } from "@/app/routes";
+import { buildRepublishDlqEventPath } from "@/api/apiSlice";
 
 /**
  * `buildPrefixedRedirect` es el helper puro detrás de los redirects de
  * retrocompat (`/runs/:cid`, `/runs/:cid/items/:fileName`, `/items/:fileName`,
- * `/events`, `/events/:eventId` → `/monitoring/...`). Pin del contrato con
+ * `/events`, `/events/:eventId`, `/dlq` → `/monitoring/...`). Pin del contrato con
  * tests puros; el componente `<RedirectWithPathPrefix>` que lo wrappea se
  * cubre indirectamente via smoke manual.
  */
@@ -72,6 +73,12 @@ describe("buildPrefixedRedirect", () => {
       ),
     ).toBe("/monitoring/events/654ab1234567890abcdef123");
   });
+
+  it("dlq legacy path redirige a /monitoring/dlq", () => {
+    expect(buildPrefixedRedirect("/monitoring", "/dlq", "")).toBe(
+      "/monitoring/dlq",
+    );
+  });
 });
 
 describe("buildRunItemRoutePath", () => {
@@ -79,5 +86,13 @@ describe("buildRunItemRoutePath", () => {
     expect(
       buildRunItemRoutePath("230ce167-de50-4993", "price-batch-0-0.xml"),
     ).toBe("/monitoring/runs/230ce167-de50-4993/items/price-batch-0-0.xml");
+  });
+});
+
+describe("buildRepublishDlqEventPath", () => {
+  it("construye ruta POST /events/:eventId/republish codificando el eventId", () => {
+    expect(buildRepublishDlqEventPath("654ab1234567890abcdef123")).toBe(
+      "/events/654ab1234567890abcdef123/republish",
+    );
   });
 });

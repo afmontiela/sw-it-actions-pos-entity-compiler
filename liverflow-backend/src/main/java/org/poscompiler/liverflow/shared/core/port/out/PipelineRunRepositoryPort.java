@@ -100,6 +100,16 @@ public interface PipelineRunRepositoryPort {
                           Instant lastEventAt);
 
     /**
+     * Atomic increment of a single counter with optional {@code entity} seeded via
+     * {@code $setOnInsert} when the run document does not exist yet (e.g. a DLQ event
+     * arriving before or instead of an orchestrator event).
+     */
+    default void incrementCounter(String correlationId, PipelineRunCounter counter, int delta,
+                                  Instant lastEventAt, String entityOnInsert) {
+        incrementCounter(correlationId, counter, delta, lastEventAt);
+    }
+
+    /**
      * Set {@code status} and {@code completedAt} atomically. Used by the reconciliation
      * at the end of the messaging-response branch when the projection decides the run has
      * reached {@code COMPLETED} or {@code PARTIAL}.

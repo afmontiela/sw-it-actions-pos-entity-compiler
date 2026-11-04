@@ -30,6 +30,9 @@ public final class PipelineEventMapper {
                 event.attributes(),
                 event.payloadRaw(),
                 event.publishTime(),
-                event.receivedAt());
+                event.receivedAt(),
+                event.republishedAt(),
+                event.republishedMessageId(),
+                event.republishCount());
     }
 }

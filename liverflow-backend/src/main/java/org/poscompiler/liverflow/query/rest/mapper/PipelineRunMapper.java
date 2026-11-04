@@ -75,12 +75,13 @@ public final class PipelineRunMapper {
 
     private static PipelineRunResponse.Counters toCounters(PipelineRun.Counters counters) {
         if (counters == null) {
-            return new PipelineRunResponse.Counters(null, 0, 0, 0);
+            return new PipelineRunResponse.Counters(null, 0, 0, 0, 0);
         }
         return new PipelineRunResponse.Counters(
                 counters.expectedItems(),
                 counters.parsed() == null ? 0 : counters.parsed(),
                 counters.responded() == null ? 0 : counters.responded(),
-                counters.accepted() == null ? 0 : counters.accepted());
+                counters.accepted() == null ? 0 : counters.accepted(),
+                counters.dlq() == null ? 0 : counters.dlq());
     }
 }

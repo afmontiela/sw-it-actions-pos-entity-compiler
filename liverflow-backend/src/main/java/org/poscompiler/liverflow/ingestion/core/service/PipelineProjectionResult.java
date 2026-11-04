@@ -23,7 +23,8 @@ public sealed interface PipelineProjectionResult permits
         PipelineProjectionResult.GcsUploadResult,
         PipelineProjectionResult.OrchestratorResult,
         PipelineProjectionResult.ParserOutputResult,
-        PipelineProjectionResult.MessagingResponseResult {
+        PipelineProjectionResult.MessagingResponseResult,
+        PipelineProjectionResult.DlqResult {
 
     /**
      * Event does not warrant any aggregate update (e.g. {@code ORCHESTRATOR} without
@@ -55,7 +56,7 @@ public sealed interface PipelineProjectionResult permits
     /**
      * Intent: upsert the {@link PipelineRun} for this {@code correlationId}. The adapter
      * builds the Mongo {@code Update} with {@code $setOnInsert} for first-time fields
-     * ({@code counters.parsed}/{@code responded}/{@code accepted} seeded to 0) + {@code
+     * ({@code counters.parsed}/{@code responded}/{@code accepted}/{@code dlq} seeded to 0) + {@code
      * $set} for status/source/timestamps + {@code $addToSet} for the chunk + {@code $inc}
      * for {@code counters.expectedItems}. The adapter uses {@code getUpsertedId() != null}
      * to decide between {@code runCreated} (new row in the dashboard list) and
@@ -122,5 +123,15 @@ public sealed interface PipelineProjectionResult permits
                 boolean reconcileRunStatusAfter,
                 Instant counterLastEventAt) {
         }
+    }
+
+    /**
+     * Intent: increment {@code counters.dlq} on the {@link PipelineRun} for this
+     * {@code correlationId}, update {@code lastEventAt}, and emit {@code runUpdated}.
+     */
+    record DlqResult(
+            String correlationId,
+            String entity,
+            Instant lastEventAt) implements PipelineProjectionResult {
     }
 }

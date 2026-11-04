@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { clsx } from "clsx";
 import type { PipelineEventResponse } from "@/api/types";
@@ -52,6 +53,7 @@ export function EventsTable({ rows }: EventsTableProps) {
         <tbody>
           {rows.map((row) => {
             const isOpen = expanded === row.id;
+            const isDlq = row.stage === "DLQ";
             return (
               <Fragment key={row.id}>
                 <tr
@@ -78,7 +80,9 @@ export function EventsTable({ rows }: EventsTableProps) {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 align-top">
-                    <Badge kind="primary">{row.stage}</Badge>
+                    <Badge kind={isDlq ? "danger" : "primary"}>
+                      {row.stage}
+                    </Badge>
                   </td>
                   <td className="px-5 py-3.5 align-top">
                     <span className="font-mono text-xs text-foreground break-all">
@@ -86,15 +90,24 @@ export function EventsTable({ rows }: EventsTableProps) {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 align-top text-right">
-                    <span
-                      aria-hidden
-                      className={clsx(
-                        "inline-block text-foreground-muted transition-transform",
-                        isOpen && "rotate-90",
-                      )}
-                    >
-                      ›
-                    </span>
+                    <div className="inline-flex items-center gap-3">
+                      <Link
+                        to={`/monitoring/events/${encodeURIComponent(row.id)}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-mono text-xs font-medium text-primary hover:underline"
+                      >
+                        Abrir ↗
+                      </Link>
+                      <span
+                        aria-hidden
+                        className={clsx(
+                          "inline-block text-foreground-muted transition-transform",
+                          isOpen && "rotate-90",
+                        )}
+                      >
+                        ›
+                      </span>
+                    </div>
                   </td>
                 </tr>
                 <AnimatePresence initial={false}>

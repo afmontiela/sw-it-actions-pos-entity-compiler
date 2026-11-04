@@ -23,5 +23,23 @@ public record PipelineEventResponse(
         Map<String, String> attributes,
         String payloadRaw,
         Instant publishTime,
-        Instant receivedAt) {
+        Instant receivedAt,
+        Instant republishedAt,
+        String republishedMessageId,
+        Integer republishCount) {
+
+    public PipelineEventResponse(
+            String id,
+            String listener,
+            String stage,
+            String messageId,
+            String correlationId,
+            String fileName,
+            String moduleName,
+            Map<String, String> attributes,
+            String payloadRaw,
+            Instant publishTime,
+            Instant receivedAt) {
+        this(id, listener, stage, messageId, correlationId, fileName, moduleName, attributes, payloadRaw, publishTime, receivedAt, null, null, null);
+    }
 }

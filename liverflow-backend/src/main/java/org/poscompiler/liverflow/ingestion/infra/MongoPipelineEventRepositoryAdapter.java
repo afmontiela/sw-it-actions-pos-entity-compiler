@@ -1,5 +1,6 @@
 package org.poscompiler.liverflow.ingestion.infra;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,19 +21,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Component;
 
 /**
- * Mongo-backed implementation of {@link PipelineEventRepositoryPort}. Preserves the
- * pre-Fase-3 idempotency contract — a re-delivery of the same {@code (listener, messageId)}
- * tuple is a no-op write and both calls return the same document — via
- * {@code findAndModify(upsert=true, returnNew=true)} + {@code $setOnInsert} on every field,
- * exactly as {@code PipelineEventWriter} did previously.
- *
- * <p>Reads (finders) go through the Spring Data {@link PipelineEventRepository}; the write
- * path uses {@link MongoTemplate} directly because the idempotent upsert requires manual
- * composition of {@code $setOnInsert}.
- *
- * <p>All boundary translation (core {@link PipelineEvent} ↔ document) delegates to
- * {@link PipelineEventDocumentMapper}; this adapter never touches field layout beyond the
- * Mongo primitives.
+ * Mongo-backed implementation of {@link PipelineEventRepositoryPort}.
  */
 @Component
 public class MongoPipelineEventRepositoryAdapter implements PipelineEventRepositoryPort {
@@ -110,6 +99,24 @@ public class MongoPipelineEventRepositoryAdapter implements PipelineEventReposit
         var found = mongoTemplate.findOne(query,
                 org.poscompiler.liverflow.shared.persistence.model.PipelineEvent.class);
         return Optional.ofNullable(found).map(mapper::toCore);
+    }
+
+    @Override
+    public Optional<PipelineEvent> recordRepublish(String id, Instant republishedAt, String republishedMessageId) {
+        if (id == null || !ObjectId.isValid(id)) {
+            return Optional.empty();
+        }
+        Query query = Query.query(Criteria.where("_id").is(new ObjectId(id)));
+        Update update = new Update()
+                .set("republishedAt", republishedAt)
+                .set("republishedMessageId", republishedMessageId)
+                .inc("republishCount", 1);
+        FindAndModifyOptions options = FindAndModifyOptions.options().returnNew(true);
+
+        org.poscompiler.liverflow.shared.persistence.model.PipelineEvent updated =
+                mongoTemplate.findAndModify(query, update, options,
+                        org.poscompiler.liverflow.shared.persistence.model.PipelineEvent.class);
+        return Optional.ofNullable(updated).map(mapper::toCore);
     }
 
     @Override

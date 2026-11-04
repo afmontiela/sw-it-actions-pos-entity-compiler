@@ -16,7 +16,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * gets no {@code Access-Control-Allow-Origin} header and the browser blocks the response,
  * which is the desired behavior for a monitor that today has no bundled frontend. When
  * the env var is set to a comma-separated list, each origin is whitelisted and the mapping
- * covers {@code GET}/{@code OPTIONS} only (no mutating methods — the API is read-only).
+ * covers {@code GET}/{@code POST}/{@code OPTIONS}.
  *
  * <p>The mapping is scoped tight to {@code /api/pipeline/**}, so {@code /actuator/**} is
  * never touched and keeps the Spring Boot default (no CORS headers). This is deliberate
@@ -44,7 +44,7 @@ public class PipelineCorsConfig implements WebMvcConfigurer {
                 String.join(", ", origins));
         registry.addMapping("/api/pipeline/**")
                 .allowedOrigins(origins)
-                .allowedMethods("GET", "OPTIONS")
+                .allowedMethods("GET", "POST", "OPTIONS")
                 .allowedHeaders("Content-Type")
                 .maxAge(3600);
     }

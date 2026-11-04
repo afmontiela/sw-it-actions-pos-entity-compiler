@@ -131,8 +131,8 @@ export function prettyPrintXml(raw: string | null | undefined): string {
 
 /**
  * Pretty-print por stage. Convención:
- *   - `GCS_UPLOAD`, `ORCHESTRATOR`, `WORKER_MESSAGING_RESPONSE` → JSON (Pub/Sub
- *     notification payload o respuesta del API, siempre JSON).
+ *   - `GCS_UPLOAD`, `ORCHESTRATOR`, `DLQ`, `WORKER_MESSAGING_RESPONSE` → JSON (Pub/Sub
+ *     notification payload, comando del orchestrator o respuesta del API, siempre JSON).
  *   - `WORKER_MESSAGING_REQUEST` → XML (el worker-parser publica XML).
  *   - Cualquier otro stage o `null` → verbatim.
  */
@@ -145,6 +145,7 @@ export function prettyPrintForStage(
   switch (stage) {
     case "GCS_UPLOAD":
     case "ORCHESTRATOR":
+    case "DLQ":
     case "WORKER_MESSAGING_RESPONSE":
       return prettyPrintJson(raw);
     case "WORKER_MESSAGING_REQUEST":
@@ -162,6 +163,7 @@ export function fileExtensionForStage(stage: string | null | undefined): string 
   switch (stage) {
     case "GCS_UPLOAD":
     case "ORCHESTRATOR":
+    case "DLQ":
     case "WORKER_MESSAGING_RESPONSE":
       return "json";
     case "WORKER_MESSAGING_REQUEST":
@@ -178,6 +180,7 @@ export function mimeTypeForStage(stage: string | null | undefined): string {
   switch (stage) {
     case "GCS_UPLOAD":
     case "ORCHESTRATOR":
+    case "DLQ":
     case "WORKER_MESSAGING_RESPONSE":
       return "application/json";
     case "WORKER_MESSAGING_REQUEST":

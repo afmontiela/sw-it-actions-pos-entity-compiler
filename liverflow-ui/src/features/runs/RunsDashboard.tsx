@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useGetRunsQuery } from "@/api/apiSlice";
 import { useRealtimeAwarePollingOptions } from "@/api/polling";
@@ -15,7 +15,7 @@ import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { Pagination } from "@/components/ui/Pagination";
 import { Spinner } from "@/components/ui/Spinner";
 import { Table, type Column } from "@/components/ui/Table";
-import { RunStatusBadge } from "@/components/ui/Badge";
+import { Badge, RunStatusBadge } from "@/components/ui/Badge";
 import { useGlobalErrorToast } from "@/features/toast/useGlobalErrorToast";
 import { isBatchEntity } from "@/utils/computeStageStatus";
 import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
@@ -66,7 +66,17 @@ export function RunsDashboard() {
     {
       key: "status",
       header: "Status",
-      cell: (r) => <RunStatusBadge status={r.status} />,
+      cell: (r) => {
+        const dlqCount = r.counters?.dlq ?? 0;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <RunStatusBadge status={r.status} />
+            {dlqCount > 0 && (
+              <Badge kind="danger">{dlqCount} DLQ</Badge>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "counters",
@@ -176,6 +186,21 @@ export function RunsDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
+        <Link
+          to="/monitoring/events"
+          className="rounded-lg border border-border-default bg-background-raised px-3 py-1.5 font-medium text-foreground-muted transition-colors hover:border-primary/40 hover:text-primary"
+        >
+          Explorador de eventos →
+        </Link>
+        <Link
+          to="/monitoring/dlq"
+          className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-1.5 font-semibold text-status-danger transition-colors hover:bg-status-danger/20"
+        >
+          Bandeja DLQ →
+        </Link>
+      </div>
+
       {/* HERO violet — contenedor del título + total count. Impacto visual
           dominante en el top-fold (patrón del dashboard de referencia). */}
       <Card variant="hero" className="p-7">

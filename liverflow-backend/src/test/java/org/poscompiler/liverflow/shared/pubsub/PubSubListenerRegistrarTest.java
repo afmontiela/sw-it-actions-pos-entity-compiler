@@ -95,6 +95,19 @@ class PubSubListenerRegistrarTest {
     }
 
     @Test
+    void dlqRepublishTopicBlank_failsFast() {
+        PubSubListenersProperties props = propsWith(Map.of());
+        props.setDlqRepublishTopics(Map.of("orchestrator-prices-dlq", "   "));
+
+        PubSubListenerRegistrar registrar = newRegistrar(props);
+
+        assertThatThrownBy(registrar::afterSingletonsInstantiated)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("orchestrator-prices-dlq")
+                .hasMessageContaining("dlq-republish-topics");
+    }
+
+    @Test
     void handlerSucceeds_acksMessage() {
         PubSubMessageHandler handler = mock(PubSubMessageHandler.class);
         BasicAcknowledgeablePubsubMessage msg = ackableMessageWithPayload("hello");

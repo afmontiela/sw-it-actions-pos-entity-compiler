@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { skipToken } from "@reduxjs/toolkit/query";
 import {
   extractErrorMessage,
@@ -80,6 +80,22 @@ export function EventsExplorer() {
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-foreground-muted">
+        <div className="flex items-center gap-2">
+          <Link to="/monitoring" className="text-primary hover:underline">
+            ← Pipeline runs
+          </Link>
+          <span>/</span>
+          <span className="font-mono text-foreground">Eventos crudos</span>
+        </div>
+        <Link
+          to="/monitoring/dlq"
+          className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-1.5 font-semibold text-status-danger transition-colors hover:bg-status-danger/20"
+        >
+          Bandeja DLQ →
+        </Link>
+      </div>
+
       {/* HERO violet gradient — mismo patrón que RunsDashboard. */}
       <Card variant="hero" className="p-7">
         <div className="flex flex-wrap items-end justify-between gap-4">

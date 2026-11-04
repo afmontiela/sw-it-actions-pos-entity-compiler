@@ -41,6 +41,9 @@ public class PipelineEvent {
     private String payloadRaw;
     private Instant publishTime;
     private Instant receivedAt;
+    private Instant republishedAt;
+    private String republishedMessageId;
+    private Integer republishCount;
 
     public PipelineEvent() {
     }
@@ -131,5 +134,29 @@ public class PipelineEvent {
 
     public void setReceivedAt(Instant receivedAt) {
         this.receivedAt = receivedAt;
+    }
+
+    public Instant getRepublishedAt() {
+        return republishedAt;
+    }
+
+    public void setRepublishedAt(Instant republishedAt) {
+        this.republishedAt = republishedAt;
+    }
+
+    public String getRepublishedMessageId() {
+        return republishedMessageId;
+    }
+
+    public void setRepublishedMessageId(String republishedMessageId) {
+        this.republishedMessageId = republishedMessageId;
+    }
+
+    public Integer getRepublishCount() {
+        return republishCount;
+    }
+
+    public void setRepublishCount(Integer republishCount) {
+        this.republishCount = republishCount;
     }
 }

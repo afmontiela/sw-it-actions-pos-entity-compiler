@@ -15,11 +15,12 @@ package org.poscompiler.liverflow.shared.core.model;
  * <p>Order mirrors the counter semantics of a happy-path run: the orchestrator seeds
  * {@link #EXPECTED_ITEMS} on insert, each parser output bumps {@link #PARSED}, each
  * downstream response bumps {@link #RESPONDED} and (if the response accepted the XML)
- * {@link #ACCEPTED}.
+ * {@link #ACCEPTED}, while Dead-Letter Queue messages bump {@link #DLQ}.
  */
 public enum PipelineRunCounter {
     EXPECTED_ITEMS,
     PARSED,
     RESPONDED,
-    ACCEPTED
+    ACCEPTED,
+    DLQ
 }

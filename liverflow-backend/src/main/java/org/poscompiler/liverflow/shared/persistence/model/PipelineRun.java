@@ -132,12 +132,6 @@ public class PipelineRun {
         this.completedAt = completedAt;
     }
 
-    /**
-     * Source metadata of the upload that triggered the run. Populated primarily from the
-     * orchestrator event (which carries {@code x-source-*} attributes) and completed with
-     * {@code size} / {@code md5Hash} from the enclosed {@code gcsUpload} event when it is
-     * available (joined by {@link #gcsMessageId}).
-     */
     public static class Source {
         private String bucket;
         private String objectId;
@@ -145,23 +139,7 @@ public class PipelineRun {
         private String gcsMessageId;
         private Long size;
         private String md5Hash;
-        /**
-         * Back-reference to the {@code pipelineEvents._id} of the {@code GCS_UPLOAD}
-         * event that originated this run. Enables deep-linking the UI straight to the
-         * raw upload payload via a single {@code findById} on {@code pipelineEvents},
-         * without having to query by {@code (listener, messageId)}. {@code null} for
-         * documents created before this field existed, or during the window where the
-         * orchestrator event has arrived but the matching upload has not (reordering).
-         */
         private ObjectId uploadEventId;
-        /**
-         * Back-reference to the {@code pipelineEvents._id} of the {@code ORCHESTRATOR}
-         * event that dispatched this run. Same contract as {@link #uploadEventId}:
-         * seeded on the first non-reentry delivery and left {@code null} for legacy
-         * documents. Deterministic across Pub/Sub re-deliveries because
-         * {@code PipelineEventWriter} dedupes by {@code (listener, messageId)} —
-         * subsequent attempts resolve to the same {@code ObjectId}.
-         */
         private ObjectId orchestratorEventId;
 
         public Source() {
@@ -232,11 +210,6 @@ public class PipelineRun {
         }
     }
 
-    /**
-     * One slice dispatched by the orchestrator for this run. Multi-chunk fanout isn't
-     * exercised today (exrates uploads are always single-chunk), but the schema already
-     * accommodates it so parsers for other entities can add chunks without a schema change.
-     */
     public static class Chunk {
         private Integer chunkIndex;
         private Integer totalChunkCount;
@@ -297,17 +270,12 @@ public class PipelineRun {
         }
     }
 
-    /**
-     * Running totals, incremented atomically with {@code $inc} as events arrive. Status
-     * transitions ({@code DISPATCHED} → {@code IN_PROGRESS} → {@code COMPLETED} /
-     * {@code PARTIAL}) are driven by comparing these counters to each other and to
-     * {@link #expectedItems}.
-     */
     public static class Counters {
         private Integer expectedItems;
         private Integer parsed = 0;
         private Integer responded = 0;
         private Integer accepted = 0;
+        private Integer dlq = 0;
 
         public Counters() {
         }
@@ -342,6 +310,14 @@ public class PipelineRun {
 
         public void setAccepted(Integer accepted) {
             this.accepted = accepted;
+        }
+
+        public Integer getDlq() {
+            return dlq;
+        }
+
+        public void setDlq(Integer dlq) {
+            this.dlq = dlq;
         }
     }
 }

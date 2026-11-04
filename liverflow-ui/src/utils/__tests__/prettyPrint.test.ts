@@ -74,6 +74,10 @@ describe("prettyPrintForStage", () => {
     expect(prettyPrintForStage('{"ok":true}', "ORCHESTRATOR")).toContain('"ok": true');
   });
 
+  it("rutea DLQ a JSON", () => {
+    expect(prettyPrintForStage('{"ok":true}', "DLQ")).toContain('"ok": true');
+  });
+
   it("rutea WORKER_MESSAGING_RESPONSE a JSON", () => {
     expect(prettyPrintForStage('{"ok":true}', "WORKER_MESSAGING_RESPONSE")).toContain(
       '"ok": true',
@@ -98,9 +102,10 @@ describe("prettyPrintForStage", () => {
 });
 
 describe("fileExtensionForStage", () => {
-  it("mapea los 4 stages conocidos", () => {
+  it("mapea los 5 stages conocidos", () => {
     expect(fileExtensionForStage("GCS_UPLOAD")).toBe("json");
     expect(fileExtensionForStage("ORCHESTRATOR")).toBe("json");
+    expect(fileExtensionForStage("DLQ")).toBe("json");
     expect(fileExtensionForStage("WORKER_MESSAGING_RESPONSE")).toBe("json");
     expect(fileExtensionForStage("WORKER_MESSAGING_REQUEST")).toBe("xml");
   });
@@ -112,9 +117,10 @@ describe("fileExtensionForStage", () => {
 });
 
 describe("mimeTypeForStage", () => {
-  it("mapea los 4 stages conocidos", () => {
+  it("mapea los 5 stages conocidos", () => {
     expect(mimeTypeForStage("GCS_UPLOAD")).toBe("application/json");
     expect(mimeTypeForStage("ORCHESTRATOR")).toBe("application/json");
+    expect(mimeTypeForStage("DLQ")).toBe("application/json");
     expect(mimeTypeForStage("WORKER_MESSAGING_RESPONSE")).toBe("application/json");
     expect(mimeTypeForStage("WORKER_MESSAGING_REQUEST")).toBe("application/xml");
   });

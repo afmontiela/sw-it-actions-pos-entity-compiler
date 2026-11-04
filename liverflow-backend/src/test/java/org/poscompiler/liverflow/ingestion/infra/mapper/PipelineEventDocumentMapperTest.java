@@ -16,7 +16,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineStage;
  * Pure JUnit 5 unit tests for {@link PipelineEventDocumentMapper} — no Spring, no Mockito.
  * The suite exercises:
  * <ul>
- *   <li>Round-trip equality for each of the 4 stages (records have structural equals).</li>
+ *   <li>Round-trip equality for each of the 5 stages (records have structural equals).</li>
  *   <li>Null handling: {@code toCore(null)} / {@code toDocument(null)} both return {@code null}.</li>
  *   <li>{@code attributes} map empty vs. populated.</li>
  *   <li>{@code ObjectId id} ↔ hex {@code String id} round-trip, including the {@code id=null}
@@ -55,6 +55,30 @@ class PipelineEventDocumentMapperTest {
                 new ObjectId().toHexString());
         PipelineEvent roundTripped = mapper.toCore(mapper.toDocument(original));
         assertEquals(original, roundTripped);
+    }
+
+    @Test
+    void roundTripDlqWithRepublishMetadata() {
+        PipelineEvent original = new PipelineEvent(
+                new ObjectId().toHexString(),
+                "orchestrator-prices-dlq",
+                PipelineStage.DLQ,
+                "msg-dlq-1",
+                "cid-dlq-1",
+                null,
+                "prices",
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"),
+                "{\"correlationId\":\"cid-dlq-1\",\"entity\":\"prices\"}",
+                Instant.parse("2026-10-16T12:00:00Z"),
+                Instant.parse("2026-10-16T12:00:01Z"),
+                Instant.parse("2026-10-16T12:05:00Z"),
+                "repub-msg-99",
+                2);
+        PipelineEvent roundTripped = mapper.toCore(mapper.toDocument(original));
+        assertEquals(original, roundTripped);
+        assertEquals(Instant.parse("2026-10-16T12:05:00Z"), roundTripped.republishedAt());
+        assertEquals("repub-msg-99", roundTripped.republishedMessageId());
+        assertEquals(2, roundTripped.republishCount());
     }
 
     @Test

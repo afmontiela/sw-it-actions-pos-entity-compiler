@@ -15,6 +15,7 @@ import org.poscompiler.liverflow.query.rest.dto.PipelineEventResponse;
 import org.poscompiler.liverflow.query.rest.mapper.PipelineEventMapper;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -63,6 +64,21 @@ public class PipelineEventsController {
                     "Invalid eventId: '" + eventId + "'. Expected a 24-character hex string.");
         }
         return useCase.findById(eventId)
+                .map(PipelineEventMapper::toResponse)
+                .orElseThrow(() -> PipelineNotFoundException.forEvent(eventId));
+    }
+
+    /**
+     * Republishes a DLQ event back to its originating principal topic and records audit
+     * metadata ({@code republishedAt}, {@code republishedMessageId}, {@code republishCount}).
+     */
+    @PostMapping("/{eventId}/republish")
+    public PipelineEventResponse republish(@PathVariable String eventId) {
+        if (!ObjectId.isValid(eventId)) {
+            throw new IllegalArgumentException(
+                    "Invalid eventId: '" + eventId + "'. Expected a 24-character hex string.");
+        }
+        return useCase.republishDlqEvent(eventId)
                 .map(PipelineEventMapper::toResponse)
                 .orElseThrow(() -> PipelineNotFoundException.forEvent(eventId));
     }
@@ -119,7 +135,7 @@ public class PipelineEventsController {
             return PipelineStage.valueOf(raw.toUpperCase());
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Invalid stage: '" + raw + "'. "
-                    + "Expected one of: GCS_UPLOAD, ORCHESTRATOR, WORKER_MESSAGING_REQUEST, WORKER_MESSAGING_RESPONSE");
+                    + "Expected one of: GCS_UPLOAD, ORCHESTRATOR, WORKER_MESSAGING_REQUEST, WORKER_MESSAGING_RESPONSE, DLQ");
         }
     }
 }

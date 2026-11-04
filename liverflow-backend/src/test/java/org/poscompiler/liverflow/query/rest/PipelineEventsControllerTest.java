@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.poscompiler.liverflow.query.rest.PipelineRestTestSupport.get;
+import static org.poscompiler.liverflow.query.rest.PipelineRestTestSupport.post;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 import java.net.http.HttpResponse;
@@ -43,6 +44,8 @@ import org.springframework.context.annotation.Import;
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-sub",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orch-exrates",
                 "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
+                "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=test-orch-prices-dlq",
+                "ORCHESTRATOR_PRICES_TOPIC_ID=test-orch-prices-topic",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
                 "MONGODB_URI=mongodb://localhost:27017/test",
@@ -96,6 +99,31 @@ class PipelineEventsControllerTest {
     }
 
     @Test
+    void returnsEventsFilteredByDlqStage() throws Exception {
+        String hex = new ObjectId().toHexString();
+        PipelineEvent event = new PipelineEvent(
+                hex,
+                "orchestrator-prices-dlq",
+                PipelineStage.DLQ,
+                "dlq-msg-1",
+                "cid-dlq",
+                null,
+                null,
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"),
+                "{\"correlationId\":\"cid-dlq\"}",
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:01Z"));
+        when(useCase.list(any(EventListCriteria.class)))
+                .thenReturn(new PageOf<>(List.of(event), 1L, 0, 50));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/events?stage=DLQ");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("\"stage\":\"DLQ\""), response.body());
+        assertTrue(response.body().contains("\"listener\":\"orchestrator-prices-dlq\""), response.body());
+    }
+
+    @Test
     void returns400ForInvalidStage() throws Exception {
         HttpResponse<String> response = get(port, "/api/pipeline/events?stage=NOT_A_STAGE");
 
@@ -140,6 +168,69 @@ class PipelineEventsControllerTest {
         assertEquals(404, response.statusCode());
         assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
         assertTrue(response.body().contains("eventId=" + hex), response.body());
+    }
+
+    @Test
+    void republishReturns200WithUpdatedAuditFields() throws Exception {
+        String hex = new ObjectId().toHexString();
+        PipelineEvent republished = new PipelineEvent(
+                hex,
+                "orchestrator-prices-dlq",
+                PipelineStage.DLQ,
+                "dlq-msg-1",
+                "cid-dlq",
+                null,
+                null,
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"),
+                "{\"correlationId\":\"cid-dlq\"}",
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:01Z"),
+                Instant.parse("2026-10-13T10:05:00Z"),
+                "repub-msg-42",
+                1);
+        when(useCase.republishDlqEvent(hex)).thenReturn(Optional.of(republished));
+
+        HttpResponse<String> response = post(port, "/api/pipeline/events/" + hex + "/republish");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("\"id\":\"" + hex + "\""), response.body());
+        assertTrue(response.body().contains("\"stage\":\"DLQ\""), response.body());
+        assertTrue(response.body().contains("\"republishedMessageId\":\"repub-msg-42\""), response.body());
+        assertTrue(response.body().contains("\"republishCount\":1"), response.body());
+    }
+
+    @Test
+    void republishReturns404ForMissingEventId() throws Exception {
+        String hex = new ObjectId().toHexString();
+        when(useCase.republishDlqEvent(hex)).thenReturn(Optional.empty());
+
+        HttpResponse<String> response = post(port, "/api/pipeline/events/" + hex + "/republish");
+
+        assertEquals(404, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"NOT_FOUND\""), response.body());
+        assertTrue(response.body().contains("eventId=" + hex), response.body());
+    }
+
+    @Test
+    void republishReturns400ForNonDlqEvent() throws Exception {
+        String hex = new ObjectId().toHexString();
+        when(useCase.republishDlqEvent(hex))
+                .thenThrow(new IllegalArgumentException("Only DLQ events can be republished"));
+
+        HttpResponse<String> response = post(port, "/api/pipeline/events/" + hex + "/republish");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"BAD_REQUEST\""), response.body());
+        assertTrue(response.body().contains("Only DLQ events can be republished"), response.body());
+    }
+
+    @Test
+    void republishReturns400ForMalformedEventId() throws Exception {
+        HttpResponse<String> response = post(port, "/api/pipeline/events/not-a-hex-id/republish");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("\"error\":\"BAD_REQUEST\""), response.body());
+        assertTrue(response.body().contains("Invalid eventId"), response.body());
     }
 
     private static PipelineEvent sampleEvent(String hex, String correlationId) {

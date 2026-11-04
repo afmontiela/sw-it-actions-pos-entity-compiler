@@ -9,12 +9,14 @@ package org.poscompiler.liverflow.shared.persistence.model;
  *
  * <p>The order of the constants mirrors the end-to-end flow of a single file through the
  * system — upload hits the bucket, the orchestrator fans out one or more chunks to the
- * worker-parser, the parser emits one request per XML it generates, and the downstream API
- * answers with one response per request.
+ * worker-parser, the parser emits one request per XML it generates, the downstream API
+ * answers with one response per request, and failed deliveries after retries are routed
+ * to a Dead-Letter Queue ({@link #DLQ}).
  */
 public enum PipelineStage {
     GCS_UPLOAD,
     ORCHESTRATOR,
     WORKER_MESSAGING_REQUEST,
-    WORKER_MESSAGING_RESPONSE
+    WORKER_MESSAGING_RESPONSE,
+    DLQ
 }

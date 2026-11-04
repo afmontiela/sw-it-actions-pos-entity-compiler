@@ -10,6 +10,7 @@ import { RunDetail } from "@/features/runs/RunDetail";
 import { ItemDetail } from "@/features/items/ItemDetail";
 import { EventsExplorer } from "@/features/events/EventsExplorer";
 import { EventDetail } from "@/features/events/EventDetail";
+import { DlqDashboard } from "@/features/dlq/DlqDashboard";
 import { IngestionLandingPage } from "@/features/ingestion/IngestionLandingPage";
 import { EntityIngestionPage } from "@/features/ingestion/EntityIngestionPage";
 import { fadeIn } from "@/theme/motion";
@@ -107,6 +108,16 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="monitoring/dlq"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="monitoring-dlq">
+                <DlqDashboard />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+        <Route
           path="monitoring/runs/:correlationId"
           element={
             <AnimatePresence mode="wait">
@@ -172,7 +183,7 @@ export function AppRoutes() {
         {/*
          * === Redirects de retrocompat ===
          * Los deep-links viejos (`/runs/:cid`, `/items/:fileName`, `/events`,
-         * `/events/:eventId`) siguen funcionando mediante un redirect a la
+         * `/events/:eventId`, `/dlq`) siguen funcionando mediante un redirect a la
          * nueva ruta `/monitoring/...`. Preservamos la querystring para que
          * los filtros de `/events?correlationId=xxx` sobrevivan.
          *
@@ -180,6 +191,10 @@ export function AppRoutes() {
          * se remuevan, estos bloques desaparecen y los links viejos caen
          * al 404 estándar. Documentado en el AGENTS.md.
          */}
+        <Route
+          path="dlq"
+          element={<RedirectWithPathPrefix prefix="/monitoring" />}
+        />
         <Route
           path="runs/:correlationId"
           element={<RedirectWithPathPrefix prefix="/monitoring" />}

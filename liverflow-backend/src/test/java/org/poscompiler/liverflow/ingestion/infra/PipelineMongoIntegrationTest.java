@@ -39,6 +39,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
                 "GCS_UPLOAD_SUBSCRIPTION_ID=sub-test",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=sub-orch",
                 "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=sub-orch-prices",
+                "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=sub-orch-prices-dlq",
+                "ORCHESTRATOR_PRICES_TOPIC_ID=topic-orch-prices",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=sub-req",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=sub-resp",
                 "spring.autoconfigure.exclude="
@@ -72,6 +74,13 @@ class PipelineMongoIntegrationTest {
                             org.mockito.ArgumentMatchers.any()))
                     .thenReturn(subscriber);
             return template;
+        }
+
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        com.google.cloud.spring.pubsub.core.publisher.PubSubPublisherTemplate stubPublisherTemplate() {
+            return org.mockito.Mockito.mock(
+                    com.google.cloud.spring.pubsub.core.publisher.PubSubPublisherTemplate.class);
         }
     }
 

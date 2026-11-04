@@ -18,6 +18,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 import org.poscompiler.liverflow.shared.core.model.PipelineStage;
 import org.poscompiler.liverflow.shared.core.model.ResponseAck;
 import org.poscompiler.liverflow.shared.core.model.UploadInfo;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.NoOpResult;
@@ -459,6 +460,45 @@ class PipelineProjectionTest {
         assertThat(r.response().eventId()).isEqualTo("hex-res-6");
     }
 
+    // -- projectDlq ---------------------------------------------------------------------
+
+    @Test
+    void dlqWithoutCorrelationIdReturnsNoOp() {
+        PipelineEvent event = coreEvent("hex-dlq-1", "dlq-1",
+                PipelineStage.DLQ, null, null);
+
+        PipelineProjectionResult result = projection.project(event,
+                PipelineProjectionContext.empty());
+
+        assertThat(result).isInstanceOf(NoOpResult.class);
+        assertThat(((NoOpResult) result).reason()).contains("correlationId");
+    }
+
+    @Test
+    void dlqInfersEntityFromListenerWhenModuleNameBlank() {
+        PipelineEvent event = new PipelineEvent(
+                "hex-dlq-2",
+                "orchestrator-prices-dlq",
+                PipelineStage.DLQ,
+                "dlq-msg-2",
+                "cid-dlq-2",
+                null,
+                null,
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"),
+                "{}",
+                NOW,
+                NOW);
+
+        PipelineProjectionResult result = projection.project(event,
+                PipelineProjectionContext.empty());
+
+        assertThat(result).isInstanceOf(DlqResult.class);
+        DlqResult dlq = (DlqResult) result;
+        assertThat(dlq.correlationId()).isEqualTo("cid-dlq-2");
+        assertThat(dlq.entity()).isEqualTo("prices");
+        assertThat(dlq.lastEventAt()).isEqualTo(NOW);
+    }
+
     // -- nextItemStatusAfterResponse ----------------------------------------------------
 
     @Test
@@ -638,6 +678,7 @@ class PipelineProjectionTest {
             case ORCHESTRATOR -> "orchestrator-exrates";
             case WORKER_MESSAGING_REQUEST -> "worker-messaging-request";
             case WORKER_MESSAGING_RESPONSE -> "worker-messaging-response";
+            case DLQ -> "orchestrator-prices-dlq";
         };
     }
 

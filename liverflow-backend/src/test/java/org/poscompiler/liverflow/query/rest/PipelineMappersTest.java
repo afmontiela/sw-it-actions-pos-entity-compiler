@@ -40,7 +40,7 @@ class PipelineMappersTest {
                 1024L, "abc123", /* uploadEventId */ null, /* orchestratorEventId */ null);
         PipelineRun.Chunk chunk = new PipelineRun.Chunk(
                 0, 1, 1, 5, "gs://my-bucket/exrates/tdc.dat.txt", "orch-msg-1");
-        PipelineRun.Counters counters = new PipelineRun.Counters(5, 5, 5, 5);
+        PipelineRun.Counters counters = new PipelineRun.Counters(5, 5, 5, 5, 2);
 
         PipelineRun run = new PipelineRun(
                 "cid-123",
@@ -65,6 +65,7 @@ class PipelineMappersTest {
         assertEquals(1024L, response.source().size());
         assertEquals(1, response.chunks().size());
         assertEquals(5, response.counters().accepted());
+        assertEquals(2, response.counters().dlq());
     }
 
     @Test
@@ -87,6 +88,7 @@ class PipelineMappersTest {
         assertNull(response.source());
         assertTrue(response.chunks().isEmpty());
         assertNotNull(response.counters());
+        assertEquals(0, response.counters().dlq());
     }
 
     @Test
@@ -126,24 +128,30 @@ class PipelineMappersTest {
         String hex = new ObjectId().toHexString();
         PipelineEvent event = new PipelineEvent(
                 hex,
-                "gcs-upload",
-                PipelineStage.GCS_UPLOAD,
-                "gcs-msg-1",
-                /* correlationId */ null,
+                "orchestrator-prices-dlq",
+                PipelineStage.DLQ,
+                "dlq-msg-1",
+                "cid-dlq",
                 /* fileName */ null,
                 /* moduleName */ null,
-                Map.of("eventType", "OBJECT_FINALIZE"),
+                Map.of("CloudPubSubDeadLetterSourceDeliveryCount", "5"),
                 "{\"bucket\":\"b\"}",
                 Instant.parse("2026-10-13T10:00:00Z"),
-                Instant.parse("2026-10-13T10:00:00.100Z"));
+                Instant.parse("2026-10-13T10:00:00.100Z"),
+                Instant.parse("2026-10-13T10:05:00Z"),
+                "repub-msg-99",
+                1);
 
         PipelineEventResponse response = PipelineEventMapper.toResponse(event);
 
         assertEquals(hex, response.id());
         assertEquals(24, response.id().length());
-        assertEquals("GCS_UPLOAD", response.stage());
-        assertEquals("gcs-upload", response.listener());
+        assertEquals("DLQ", response.stage());
+        assertEquals("orchestrator-prices-dlq", response.listener());
         assertEquals("{\"bucket\":\"b\"}", response.payloadRaw());
+        assertEquals(Instant.parse("2026-10-13T10:05:00Z"), response.republishedAt());
+        assertEquals("repub-msg-99", response.republishedMessageId());
+        assertEquals(1, response.republishCount());
     }
 
     @Test

@@ -53,6 +53,15 @@ public record PipelineRunResponse(
             Integer expectedItems,
             Integer parsed,
             Integer responded,
-            Integer accepted) {
+            Integer accepted,
+            Integer dlq) {
+
+        public Counters(
+                Integer expectedItems,
+                Integer parsed,
+                Integer responded,
+                Integer accepted) {
+            this(expectedItems, parsed, responded, accepted, 0);
+        }
     }
 }

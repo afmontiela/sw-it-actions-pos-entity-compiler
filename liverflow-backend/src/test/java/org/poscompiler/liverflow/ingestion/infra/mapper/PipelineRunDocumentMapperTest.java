@@ -155,7 +155,7 @@ class PipelineRunDocumentMapperTest {
 
     @Test
     void countersAreRoundTripped() {
-        PipelineRun.Counters counters = new PipelineRun.Counters(10, 7, 7, 6);
+        PipelineRun.Counters counters = new PipelineRun.Counters(10, 7, 7, 6, 3);
         PipelineRun original = new PipelineRun(
                 "cid-counters",
                 "exchangeRate",
@@ -172,6 +172,7 @@ class PipelineRunDocumentMapperTest {
 
         assertNotNull(roundTripped.counters());
         assertEquals(counters, roundTripped.counters());
+        assertEquals(3, roundTripped.counters().dlq());
         assertEquals(original, roundTripped);
     }
 

@@ -44,12 +44,14 @@ export const ITEM_STATUSES: ItemStatus[] = [
 export type PipelineStage =
   | "GCS_UPLOAD"
   | "ORCHESTRATOR"
+  | "DLQ"
   | "WORKER_MESSAGING_REQUEST"
   | "WORKER_MESSAGING_RESPONSE";
 
 export const PIPELINE_STAGES: PipelineStage[] = [
   "GCS_UPLOAD",
   "ORCHESTRATOR",
+  "DLQ",
   "WORKER_MESSAGING_REQUEST",
   "WORKER_MESSAGING_RESPONSE",
 ];
@@ -58,6 +60,7 @@ export type ListenerName =
   | "gcs-upload"
   | "orchestrator-exrates"
   | "orchestrator-prices"
+  | "orchestrator-prices-dlq"
   | "worker-messaging-request"
   | "worker-messaging-response";
 
@@ -65,6 +68,7 @@ export const LISTENER_NAMES: ListenerName[] = [
   "gcs-upload",
   "orchestrator-exrates",
   "orchestrator-prices",
+  "orchestrator-prices-dlq",
   "worker-messaging-request",
   "worker-messaging-response",
 ];
@@ -88,17 +92,17 @@ export interface PipelineRunSource {
   size: number | null;
   md5Hash: string | null;
   /**
-    * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
-    * que originó este `source`. `null` para runs legacy (previos a esta feature) o
-    * cuando el upload aún no ha llegado (reordering tolerado — se backfillea al
-    * recibir el upload).
-    */
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
+   * que originó este `source`. `null` para runs legacy (previos a esta feature) o
+   * cuando el upload aún no ha llegado (reordering tolerado — se backfillea al
+   * recibir el upload).
+   */
   uploadEventId: string | null;
   /**
-    * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento del
-    * orchestrator que creó este run. `null` para runs legacy. Se setea on-insert
-    * (en el `applyOrchestrator`) y nunca se backfillea después.
-    */
+   * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento del
+   * orchestrator que creó este run. `null` para runs legacy. Se setea on-insert
+   * (en el `applyOrchestrator`) y nunca se backfillea después.
+   */
   orchestratorEventId: string | null;
 }
 
@@ -116,6 +120,7 @@ export interface PipelineRunCounters {
   parsed: number | null;
   responded: number | null;
   accepted: number | null;
+  dlq?: number | null;
 }
 
 export interface PipelineRunResponse {
@@ -233,7 +238,12 @@ export interface PipelineEventResponse {
   payloadRaw: string | null;
   publishTime: string;
   receivedAt: string | null;
+  republishedAt?: string | null;
+  republishedMessageId?: string | null;
+  republishCount?: number | null;
 }
+
+export type PipelineEventDto = PipelineEventResponse;
 
 export interface DomainCountersDto {
   inProgress: number;

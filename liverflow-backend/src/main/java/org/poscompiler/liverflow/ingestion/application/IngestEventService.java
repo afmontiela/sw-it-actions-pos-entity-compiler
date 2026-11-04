@@ -31,6 +31,7 @@ import org.poscompiler.liverflow.shared.core.port.out.PipelineRunRepositoryPort;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjection;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult.IfResponseAdded;
@@ -108,6 +109,7 @@ public class IngestEventService implements IngestEventUseCase {
             case ORCHESTRATOR -> applyOrchestrator(persisted);
             case WORKER_MESSAGING_REQUEST -> applyParserOutput(persisted, message.payloadAsUtf8());
             case WORKER_MESSAGING_RESPONSE -> applyMessagingResponse(persisted);
+            case DLQ -> applyDlq(persisted);
             default -> throw new IllegalStateException(
                     "Unhandled pipeline stage " + persisted.stage()
                             + " for event messageId=" + persisted.messageId()
@@ -131,11 +133,16 @@ public class IngestEventService implements IngestEventUseCase {
         String fileName = firstNonBlankMapValue(attributes, ATTR_FILE_NAME, "fileName");
         String moduleName = firstNonBlankMapValue(attributes, ATTR_MODULE_NAME, "moduleName");
 
-        if (correlationId == null && (stage == PipelineStage.ORCHESTRATOR || stage == PipelineStage.WORKER_MESSAGING_RESPONSE)) {
+        if (correlationId == null && (stage == PipelineStage.ORCHESTRATOR
+                || stage == PipelineStage.WORKER_MESSAGING_RESPONSE
+                || stage == PipelineStage.DLQ)) {
             correlationId = extractJsonTextField(rawUtf8, "correlationId");
         }
         if (fileName == null && stage == PipelineStage.WORKER_MESSAGING_RESPONSE) {
             fileName = extractJsonTextField(rawUtf8, "fileName");
+        }
+        if (moduleName == null && stage == PipelineStage.DLQ) {
+            moduleName = extractJsonTextField(rawUtf8, "entity");
         }
 
         String payloadRaw = stage == PipelineStage.WORKER_MESSAGING_REQUEST
@@ -493,6 +500,28 @@ public class IngestEventService implements IngestEventUseCase {
                 Optional.empty(),
                 Optional.of(new ResponseAck(acceptedCount)),
                 Optional.empty());
+    }
+
+    // -- Dead-Letter Queue (DLQ) --------------------------------------------------------
+
+    void applyDlq(PipelineEvent event) {
+        PipelineProjectionResult result = projection.project(event, PipelineProjectionContext.empty());
+        switch (result) {
+            case NoOpResult n -> log.warn(
+                    "dlq event skipped: {}. messageId={}",
+                    n.reason(), event.messageId());
+            case DlqResult dlq -> {
+                runRepositoryPort.incrementCounter(
+                        dlq.correlationId(),
+                        PipelineRunCounter.DLQ,
+                        1,
+                        dlq.lastEventAt(),
+                        dlq.entity());
+                eventPublisher.runUpdated(dlq.correlationId());
+            }
+            default -> throw new IllegalStateException(
+                    "Unexpected projection result for DLQ: " + result);
+        }
     }
 
     // -- XML / JSON parsing (infra; design D7) ------------------------------------------

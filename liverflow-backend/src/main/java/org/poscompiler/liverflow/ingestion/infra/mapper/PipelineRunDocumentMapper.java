@@ -169,7 +169,8 @@ public class PipelineRunDocumentMapper {
                 doc.getExpectedItems(),
                 doc.getParsed(),
                 doc.getResponded(),
-                doc.getAccepted());
+                doc.getAccepted(),
+                doc.getDlq() != null ? doc.getDlq() : 0);
     }
 
     private org.poscompiler.liverflow.shared.persistence.model.PipelineRun.Counters toDocumentCounters(
@@ -183,6 +184,7 @@ public class PipelineRunDocumentMapper {
         doc.setParsed(core.parsed());
         doc.setResponded(core.responded());
         doc.setAccepted(core.accepted());
+        doc.setDlq(core.dlq() != null ? core.dlq() : 0);
         return doc;
     }
 }

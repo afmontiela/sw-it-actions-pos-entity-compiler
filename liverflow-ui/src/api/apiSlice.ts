@@ -77,7 +77,7 @@ export function extractErrorMessage(err: unknown): string {
 }
 
 /**
- * URL builders puros para los endpoints de items por corrida (lotes y SKUs).
+ * URL builders puros para los endpoints de items por corrida (lotes y SKUs) y DLQ.
  */
 export function buildRunItemDetailPath(
   correlationId: string,
@@ -98,6 +98,10 @@ export function buildRunItemSkusPath(
   fileName: string,
 ): string {
   return `${buildRunItemDetailPath(correlationId, fileName)}/skus`;
+}
+
+export function buildRepublishDlqEventPath(eventId: string): string {
+  return `/events/${encodeURIComponent(eventId)}/republish`;
 }
 
 /**
@@ -292,14 +296,33 @@ export const apiSlice = createApi({
 
     /**
      * Detalle de un evento por su `_id` de Mongo (24-char hex). Deliberadamente SIN
-     * `pollingInterval`: un `PipelineEvent` es append-only e inmutable — una vez
-     * cargado no cambia nunca. El default de RTK Query (fetch sólo on mount, cache
-     * indefinido) es correcto. El tag `Event:<id>` permite invalidación manual si
-     * en el futuro aparece un flujo que la necesite.
+     * `pollingInterval`: un `PipelineEvent` es append-only, salvo los campos de
+     * auditoría de reenvío DLQ (`republishedAt`, `republishedMessageId`, `republishCount`)
+     * que invalidan explícitamente el tag `Event:<id>` al ejecutarse `republishDlqEvent`.
      */
     getEventById: builder.query<PipelineEventResponse, string>({
       query: (eventId) => `/events/${encodeURIComponent(eventId)}`,
       providesTags: (_result, _err, eventId) => [{ type: "Event", id: eventId }],
+    }),
+
+    /**
+     * Reenvía un evento en `stage == "DLQ"` a su tópico principal de Pub/Sub
+     * (`POST /api/pipeline/events/{eventId}/republish`). Invalida el evento, la lista
+     * de eventos y el run asociado (por `correlationId`) además de la lista de runs.
+     */
+    republishDlqEvent: builder.mutation<PipelineEventResponse, string>({
+      query: (eventId) => ({
+        url: buildRepublishDlqEventPath(eventId),
+        method: "POST",
+      }),
+      invalidatesTags: (result, _err, eventId) => [
+        { type: "Event", id: eventId },
+        { type: "Events", id: "LIST" },
+        { type: "Run", id: "LIST" },
+        ...(result?.correlationId
+          ? [{ type: "Run" as const, id: result.correlationId }]
+          : []),
+      ],
     }),
 
     /**
@@ -326,5 +349,6 @@ export const {
   useGetRunItemSkusQuery,
   useGetEventsQuery,
   useGetEventByIdQuery,
+  useRepublishDlqEventMutation,
   useGetDomainsQuery,
 } = apiSlice;

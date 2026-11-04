@@ -55,7 +55,8 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
     private static final List<String> SEEDED_COUNTER_PATHS = List.of(
             "counters.parsed",
             "counters.responded",
-            "counters.accepted");
+            "counters.accepted",
+            "counters.dlq");
 
     private final MongoTemplate mongoTemplate;
     private final PipelineRunDocumentMapper mapper;
@@ -135,6 +136,7 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
                 .setOnInsert("counters.parsed", 0)
                 .setOnInsert("counters.responded", 0)
                 .setOnInsert("counters.accepted", 0)
+                .setOnInsert("counters.dlq", 0)
                 .set("entity", result.entity())
                 .set("source", docSource)
                 .set("status", mapper.toDocumentStatus(result.nextStatus()))
@@ -152,11 +154,20 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
     @Override
     public void incrementCounter(String correlationId, PipelineRunCounter counter, int delta,
                                  Instant lastEventAt) {
+        incrementCounter(correlationId, counter, delta, lastEventAt, null);
+    }
+
+    @Override
+    public void incrementCounter(String correlationId, PipelineRunCounter counter, int delta,
+                                 Instant lastEventAt, String entityOnInsert) {
         String targetPath = pathOf(counter);
         Query query = Query.query(Criteria.where("_id").is(correlationId));
         Update update = new Update()
                 .setOnInsert("_id", correlationId)
                 .inc(targetPath, delta);
+        if (entityOnInsert != null && !entityOnInsert.isBlank()) {
+            update.setOnInsert("entity", entityOnInsert);
+        }
         for (String seeded : SEEDED_COUNTER_PATHS) {
             if (!seeded.equals(targetPath)) {
                 update.setOnInsert(seeded, 0);
@@ -283,6 +294,7 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
             case PARSED -> "counters.parsed";
             case RESPONDED -> "counters.responded";
             case ACCEPTED -> "counters.accepted";
+            case DLQ -> "counters.dlq";
         };
     }
 

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.pubsub.v1.Subscriber;
+import com.google.cloud.spring.pubsub.core.publisher.PubSubPublisherTemplate;
 import com.google.cloud.spring.pubsub.core.subscriber.PubSubSubscriberTemplate;
 
 import java.net.URI;
@@ -48,12 +49,32 @@ public final class PipelineRestTestSupport {
         return CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
+    public static HttpResponse<String> post(int port, String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        return CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
     public static HttpResponse<String> options(int port, String path, String origin) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(30))
                 .header("Origin", origin)
                 .header("Access-Control-Request-Method", "GET")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
+        return CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    public static HttpResponse<String> optionsWithMethod(int port, String path, String origin, String method) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(30))
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", method)
                 .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
                 .build();
         return CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -69,6 +90,12 @@ public final class PipelineRestTestSupport {
             Subscriber subscriber = mock(Subscriber.class);
             when(template.subscribe(any(String.class), any())).thenReturn(subscriber);
             return template;
+        }
+
+        @Bean
+        @Primary
+        PubSubPublisherTemplate stubPublisherTemplate() {
+            return mock(PubSubPublisherTemplate.class);
         }
 
         @Bean

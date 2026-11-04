@@ -40,7 +40,10 @@ public class PipelineEventDocumentMapper {
                 doc.getAttributes(),
                 doc.getPayloadRaw(),
                 doc.getPublishTime(),
-                doc.getReceivedAt());
+                doc.getReceivedAt(),
+                doc.getRepublishedAt(),
+                doc.getRepublishedMessageId(),
+                doc.getRepublishCount() != null ? doc.getRepublishCount() : 0);
     }
 
     public org.poscompiler.liverflow.shared.persistence.model.PipelineEvent toDocument(PipelineEvent core) {
@@ -62,6 +65,9 @@ public class PipelineEventDocumentMapper {
         doc.setPayloadRaw(core.payloadRaw());
         doc.setPublishTime(core.publishTime());
         doc.setReceivedAt(core.receivedAt());
+        doc.setRepublishedAt(core.republishedAt());
+        doc.setRepublishedMessageId(core.republishedMessageId());
+        doc.setRepublishCount(core.republishCount());
         return doc;
     }
 

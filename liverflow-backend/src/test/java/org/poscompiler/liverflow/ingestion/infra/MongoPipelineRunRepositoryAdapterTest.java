@@ -188,6 +188,7 @@ class MongoPipelineRunRepositoryAdapterTest {
         assertEquals(0, setOnInsert.get("counters.parsed"));
         assertEquals(0, setOnInsert.get("counters.responded"));
         assertEquals(0, setOnInsert.get("counters.accepted"));
+        assertEquals(0, setOnInsert.get("counters.dlq"));
 
         Document set = (Document) updateDoc.get("$set");
         assertEquals("exchangeRate", set.get("entity"));
@@ -219,6 +220,7 @@ class MongoPipelineRunRepositoryAdapterTest {
         assertEquals("cid-p", setOnInsert.get("_id"));
         assertEquals(0, setOnInsert.get("counters.responded"));
         assertEquals(0, setOnInsert.get("counters.accepted"));
+        assertEquals(0, setOnInsert.get("counters.dlq"));
         assertFalse(setOnInsert.containsKey("counters.parsed"),
                 "target of $inc must NOT appear in $setOnInsert (Mongo error 40)");
 
@@ -227,6 +229,37 @@ class MongoPipelineRunRepositoryAdapterTest {
 
         Document set = (Document) update.get("$set");
         assertEquals(now, set.get("lastEventAt"));
+    }
+
+    @Test
+    void incrementDlqCounterSeedsOtherCountersAndEntityOnInsertWithoutPromotingStatus() {
+        Instant now = Instant.parse("2026-10-16T12:00:05Z");
+
+        adapter.incrementCounter("cid-dlq", PipelineRunCounter.DLQ, 1, now, "prices");
+
+        ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).upsert(any(Query.class), updateCaptor.capture(),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class));
+
+        Document update = updateCaptor.getValue().getUpdateObject();
+        Document setOnInsert = (Document) update.get("$setOnInsert");
+        assertEquals("cid-dlq", setOnInsert.get("_id"));
+        assertEquals("prices", setOnInsert.get("entity"));
+        assertEquals(0, setOnInsert.get("counters.parsed"));
+        assertEquals(0, setOnInsert.get("counters.responded"));
+        assertEquals(0, setOnInsert.get("counters.accepted"));
+        assertFalse(setOnInsert.containsKey("counters.dlq"),
+                "target of $inc must NOT appear in $setOnInsert (Mongo error 40)");
+
+        Document inc = (Document) update.get("$inc");
+        assertEquals(1, inc.get("counters.dlq"));
+
+        Document set = (Document) update.get("$set");
+        assertEquals(now, set.get("lastEventAt"));
+
+        verify(mongoTemplate, org.mockito.Mockito.never()).updateFirst(any(Query.class),
+                any(Update.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class));
     }
 
     @Test
