@@ -21,7 +21,8 @@ export type RunStatus =
   | "IN_PROGRESS"
   | "COMPLETED"
   | "PARTIAL"
-  | "STALLED";
+  | "STALLED"
+  | "CONTROL_MISMATCH";
 
 export const RUN_STATUSES: RunStatus[] = [
   "UPLOADED",
@@ -30,6 +31,7 @@ export const RUN_STATUSES: RunStatus[] = [
   "COMPLETED",
   "PARTIAL",
   "STALLED",
+  "CONTROL_MISMATCH",
 ];
 
 export type ItemStatus = "PARSED" | "PARSED_PENDING" | "ACCEPTED" | "REJECTED";
@@ -43,32 +45,44 @@ export const ITEM_STATUSES: ItemStatus[] = [
 
 export type PipelineStage =
   | "GCS_UPLOAD"
+  | "ORCHESTRATOR_CONTROL"
   | "ORCHESTRATOR"
   | "DLQ"
+  | "PARSER_TELEMETRY"
+  | "WORKER_PERSISTENCE"
   | "WORKER_MESSAGING_REQUEST"
   | "WORKER_MESSAGING_RESPONSE";
 
 export const PIPELINE_STAGES: PipelineStage[] = [
   "GCS_UPLOAD",
+  "ORCHESTRATOR_CONTROL",
   "ORCHESTRATOR",
   "DLQ",
+  "PARSER_TELEMETRY",
+  "WORKER_PERSISTENCE",
   "WORKER_MESSAGING_REQUEST",
   "WORKER_MESSAGING_RESPONSE",
 ];
 
 export type ListenerName =
   | "gcs-upload"
+  | "orchestrator-control"
   | "orchestrator-exrates"
   | "orchestrator-prices"
   | "orchestrator-prices-dlq"
+  | "worker-parser-telemetry"
+  | "worker-persistence"
   | "worker-messaging-request"
   | "worker-messaging-response";
 
 export const LISTENER_NAMES: ListenerName[] = [
   "gcs-upload",
+  "orchestrator-control",
   "orchestrator-exrates",
   "orchestrator-prices",
   "orchestrator-prices-dlq",
+  "worker-parser-telemetry",
+  "worker-persistence",
   "worker-messaging-request",
   "worker-messaging-response",
 ];
@@ -84,13 +98,25 @@ export interface PageResponse<T> {
   pageSize: number;
 }
 
+export interface PipelineRunBigQuerySource {
+  projectId: string | null;
+  dataset: string | null;
+  viewName: string | null;
+  jobId: string | null;
+  queryTimestamp: string | null;
+  filterCriteria: string | null;
+}
+
 export interface PipelineRunSource {
+  type?: string | null;
+  uri?: string | null;
   bucket: string | null;
   objectId: string | null;
   generation: string | null;
   gcsMessageId: string | null;
   size: number | null;
   md5Hash: string | null;
+  bigQuery?: PipelineRunBigQuerySource | null;
   /**
    * 24-char hex (ObjectId) apuntando al `pipelineEvents._id` del evento `gcs-upload`
    * que originó este `source`. `null` para runs legacy (previos a esta feature) o
@@ -104,6 +130,65 @@ export interface PipelineRunSource {
    * (en el `applyOrchestrator`) y nunca se backfillea después.
    */
   orchestratorEventId: string | null;
+}
+
+export interface PipelineRunControl {
+  headerRaw: string | null;
+  expectedRecords: number | null;
+  physicalRecords: number | null;
+  matches: boolean | null;
+  discrepancy: number | null;
+  status: string | null;
+  totalChunkCount: number | null;
+  eventId: string | null;
+}
+
+export interface PipelineRunErrorSample {
+  chunkIndex: number | null;
+  line: number | null;
+  recordKey: string | null;
+  errorCode: string | null;
+  message: string | null;
+  lineNumber?: number | null;
+  reasonCode?: string | null;
+  reasonMessage?: string | null;
+  rawPreview?: string | null;
+}
+
+export interface PipelineRunParserTelemetry {
+  expectedChunkRecords?: number | null;
+  recordsRead: number | null;
+  recordsValidFormat: number | null;
+  recordsInvalidFormat: number | null;
+  recordsFilteredOut: number | null;
+  completedChunks: number | null;
+  processedChunkIndices?: number[] | null;
+  errorsSample: PipelineRunErrorSample[] | null;
+  eventIds: string[] | null;
+}
+
+export interface PipelineRunPersistedBatch {
+  chunkIndex: number | null;
+  batchSeq: number | null;
+  batchKey: string | null;
+  fileName: string | null;
+  recordCount: number | null;
+}
+
+export interface PipelineRunWorkerPersistence {
+  stateCollection: string | null;
+  batchesCollection: string | null;
+  recordsEvaluated: number | null;
+  recordsInserted: number | null;
+  recordsUpdated: number | null;
+  recordsUnchanged: number | null;
+  recordsDbError: number | null;
+  recordsToEmit: number | null;
+  batchesSaved: number | null;
+  completedChunks: number | null;
+  processedChunkIndices?: number[] | null;
+  batches: PipelineRunPersistedBatch[] | null;
+  eventIds: string[] | null;
 }
 
 export interface PipelineRunChunk {
@@ -127,6 +212,9 @@ export interface PipelineRunResponse {
   correlationId: string;
   entity: string | null;
   source: PipelineRunSource | null;
+  control?: PipelineRunControl | null;
+  parserTelemetry?: PipelineRunParserTelemetry | null;
+  workerPersistence?: PipelineRunWorkerPersistence | null;
   chunks: PipelineRunChunk[] | null;
   counters: PipelineRunCounters | null;
   /**

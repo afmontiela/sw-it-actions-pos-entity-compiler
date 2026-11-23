@@ -41,6 +41,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
                 "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=sub-orch-prices",
                 "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=sub-orch-prices-dlq",
                 "ORCHESTRATOR_PRICES_TOPIC_ID=topic-orch-prices",
+                "ORCHESTRATOR_CONTROL_SUBSCRIPTION_ID=test-orch-control",
+                "WORKER_PARSER_TELEMETRY_SUBSCRIPTION_ID=test-worker-parser-telemetry",
+                "WORKER_PERSISTENCE_SUBSCRIPTION_ID=test-worker-persistence",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=sub-req",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=sub-resp",
                 "spring.autoconfigure.exclude="

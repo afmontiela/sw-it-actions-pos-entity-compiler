@@ -62,6 +62,20 @@ public interface PipelineRunRepositoryPort {
     }
 
     /**
+     * Upsert a run from an {@code ORCHESTRATOR_CONTROL} projection result: seeds identity
+     * and counters, sets polymorphic {@code source} and {@code control}, sets
+     * {@code counters.expectedItems} directly when {@code expectedItemsSet} is non-null
+     * (preventing double-counting with {@link #upsertFromOrchestrator}), and sets status
+     * (including {@code CONTROL_MISMATCH} when aborted).
+     *
+     * @return {@code true} if the upsert inserted a brand-new document; {@code false} if
+     *         it updated an existing one.
+     */
+    default boolean upsertFromOrchestratorControl(PipelineProjectionResult.OrchestratorControlResult result) {
+        return false;
+    }
+
+    /**
      * Upsert a run from an orchestrator projection result: seeds the identity + counters,
      * sets the mutable fields ({@code entity}, {@code source}, {@code status},
      * {@code uploadedAt}, {@code dispatchedAt}, {@code lastEventAt}), appends the chunk,
@@ -77,6 +91,18 @@ public interface PipelineRunRepositoryPort {
      *         exposing {@code UpdateResult} to the core.
      */
     boolean upsertFromOrchestrator(PipelineProjectionResult.OrchestratorResult result);
+
+    /**
+     * Upsert/update {@code parserTelemetry} on the run for {@code result.correlationId()}.
+     */
+    default void updateFromParserTelemetry(PipelineProjectionResult.ParserTelemetryResult result) {
+    }
+
+    /**
+     * Upsert/update {@code workerPersistence} on the run for {@code result.correlationId()}.
+     */
+    default void updateFromWorkerPersistence(PipelineProjectionResult.WorkerPersistenceResult result) {
+    }
 
     /**
      * Atomic increment of a single counter. If the run does not exist yet, the upsert

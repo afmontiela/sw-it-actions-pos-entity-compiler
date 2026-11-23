@@ -47,8 +47,11 @@ export function languageForStage(
 ): CodeBlockLanguage {
   switch (stage) {
     case "GCS_UPLOAD":
+    case "ORCHESTRATOR_CONTROL":
     case "ORCHESTRATOR":
     case "DLQ":
+    case "PARSER_TELEMETRY":
+    case "WORKER_PERSISTENCE":
     case "WORKER_MESSAGING_RESPONSE":
       return "json";
     case "WORKER_MESSAGING_REQUEST":

@@ -7,6 +7,7 @@ import { DomainDetailPage } from "@/app/DomainDetailPage";
 import { HomePage } from "@/app/HomePage";
 import { RunsDashboard } from "@/features/runs/RunsDashboard";
 import { RunDetail } from "@/features/runs/RunDetail";
+import { RunWorkerEventsPage } from "@/features/runs/RunWorkerEventsPage";
 import { ItemDetail } from "@/features/items/ItemDetail";
 import { EventsExplorer } from "@/features/events/EventsExplorer";
 import { EventDetail } from "@/features/events/EventDetail";
@@ -113,6 +114,16 @@ export function AppRoutes() {
             <AnimatePresence mode="wait">
               <RouteTransition key="monitoring-dlq">
                 <DlqDashboard />
+              </RouteTransition>
+            </AnimatePresence>
+          }
+        />
+        <Route
+          path="monitoring/runs/:correlationId/worker-events"
+          element={
+            <AnimatePresence mode="wait">
+              <RouteTransition key="monitoring-run-worker-events">
+                <RunWorkerEventsPage />
               </RouteTransition>
             </AnimatePresence>
           }

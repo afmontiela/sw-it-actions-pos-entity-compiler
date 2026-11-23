@@ -29,10 +29,19 @@ const dlqEvent: PipelineEventResponse = {
 };
 
 describe("DLQ integration in EventsExplorer & EventDetail", () => {
-  it("PIPELINE_STAGES y LISTENER_NAMES incluyen DLQ y orchestrator-prices-dlq", () => {
+  it("PIPELINE_STAGES y LISTENER_NAMES incluyen DLQ y los 3 nuevos stages de telemetría/control", () => {
     expect(PIPELINE_STAGES).toContain("DLQ");
+    expect(PIPELINE_STAGES).toContain("ORCHESTRATOR_CONTROL");
+    expect(PIPELINE_STAGES).toContain("PARSER_TELEMETRY");
+    expect(PIPELINE_STAGES).toContain("WORKER_PERSISTENCE");
     expect(LISTENER_NAMES).toContain("orchestrator-prices-dlq");
+    expect(LISTENER_NAMES).toContain("orchestrator-control");
+    expect(LISTENER_NAMES).toContain("worker-parser-telemetry");
+    expect(LISTENER_NAMES).toContain("worker-persistence");
     expect(languageForStage("DLQ")).toBe("json");
+    expect(languageForStage("ORCHESTRATOR_CONTROL")).toBe("json");
+    expect(languageForStage("PARSER_TELEMETRY")).toBe("json");
+    expect(languageForStage("WORKER_PERSISTENCE")).toBe("json");
   });
 
   it("EventsTable renderiza stage DLQ con badge danger y link a detalle", () => {

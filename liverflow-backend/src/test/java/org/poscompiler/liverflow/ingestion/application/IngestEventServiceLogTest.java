@@ -329,6 +329,64 @@ class IngestEventServiceLogTest {
         assertThat(res.fileName()).isEqualTo("price-batch-0-0.xml");
         assertThat(res.response().acceptedCount()).isEqualTo(10);
         assertThat(res.ifResponseAdded().acceptedInc()).isEqualTo(10);
+        assertThat(res.callAccepted()).isTrue();
+    }
+
+    @Test
+    void workerMessagingResponseTreatsHttpOkWithoutCountAsAccepted() {
+        String envelopeJson = """
+                {
+                  "correlationId": "cid-ok",
+                  "fileName": "price-batch-9-0.xml",
+                  "status": "OK",
+                  "statusCode": 200,
+                  "responseBody": "imported"
+                }
+                """;
+        IncomingMessage msg = new IncomingMessage(
+                "msg-ok-9",
+                Instant.parse("2026-11-11T14:16:04Z"),
+                envelopeJson.getBytes(StandardCharsets.UTF_8),
+                Map.of("x-file-name", "price-batch-0-0.xml"));
+
+        service.ingest(msg, "worker-messaging-response", PipelineStage.WORKER_MESSAGING_RESPONSE);
+
+        ArgumentCaptor<PipelineProjectionResult.MessagingResponseResult> respCaptor =
+                ArgumentCaptor.forClass(PipelineProjectionResult.MessagingResponseResult.class);
+        verify(itemPort).appendResponseIfAbsent(respCaptor.capture());
+        PipelineProjectionResult.MessagingResponseResult res = respCaptor.getValue();
+        assertThat(res.fileName()).isEqualTo("price-batch-9-0.xml");
+        assertThat(res.callAccepted()).isTrue();
+        assertThat(res.response().acceptedCount()).isZero();
+        assertThat(res.ifResponseAdded().acceptedInc()).isEqualTo(1);
+    }
+
+    @Test
+    void workerMessagingResponseTreatsHttp500AsRejected() {
+        String envelopeJson = """
+                {
+                  "correlationId": "cid-err",
+                  "fileName": "price-batch-8-0.xml",
+                  "status": "ERROR",
+                  "statusCode": 500,
+                  "responseBody": "An error occured when trying to import the file."
+                }
+                """;
+        IncomingMessage msg = new IncomingMessage(
+                "msg-err-8",
+                Instant.parse("2026-11-11T14:16:04Z"),
+                envelopeJson.getBytes(StandardCharsets.UTF_8),
+                Map.of());
+
+        service.ingest(msg, "worker-messaging-response", PipelineStage.WORKER_MESSAGING_RESPONSE);
+
+        ArgumentCaptor<PipelineProjectionResult.MessagingResponseResult> respCaptor =
+                ArgumentCaptor.forClass(PipelineProjectionResult.MessagingResponseResult.class);
+        verify(itemPort).appendResponseIfAbsent(respCaptor.capture());
+        PipelineProjectionResult.MessagingResponseResult res = respCaptor.getValue();
+        assertThat(res.fileName()).isEqualTo("price-batch-8-0.xml");
+        assertThat(res.callAccepted()).isFalse();
+        assertThat(res.ifResponseAdded().acceptedInc()).isZero();
     }
 
     @Test

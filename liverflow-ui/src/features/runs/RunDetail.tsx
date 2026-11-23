@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import { clsx } from "clsx";
@@ -16,6 +16,7 @@ import { buildRunItemRoutePath } from "@/app/routes";
 import type {
   PipelineEventResponse,
   PipelineItemResponse,
+  PipelineRunErrorSample,
   PipelineRunResponse,
 } from "@/api/types";
 import {
@@ -39,13 +40,22 @@ import { NotFound } from "@/components/layout/NotFound";
 import { PipelineDiagram } from "@/components/pipeline/PipelineDiagram";
 import { Button } from "@/components/ui/Button";
 import {
+  BatchExchangeMark,
+  describeBatchExchange,
+} from "@/features/runs/batchExchange";
+import { ackForBatch, latestBatchAcks, overlayExchange } from "@/utils/batchAck";
+import {
   DlqRepublishStatusBadge,
   getDeadLetterDeliveryCount,
   isDlqEventRepublished,
 } from "@/features/dlq/DlqDashboard";
 import { showToast } from "@/features/toast/toastSlice";
 import { useGlobalErrorToast } from "@/features/toast/useGlobalErrorToast";
-import { computeStageStatus, isBatchEntity } from "@/utils/computeStageStatus";
+import {
+  computeStageStatus,
+  getTotalExpectedChunks,
+  isBatchEntity,
+} from "@/utils/computeStageStatus";
 import { formatRelative, formatUtc } from "@/utils/formatTimestamp";
 
 const ITEMS_PAGE_SIZE = 25;
@@ -161,6 +171,478 @@ export function RunDlqAlertBanner({ dlqCount }: { dlqCount: number }) {
         Ir a bandeja DLQ →
       </Link>
     </div>
+  );
+}
+
+export function RunControlCard({ run }: { run: PipelineRunResponse }) {
+  const control = run.control;
+  const isBigQuery = run.source?.type === "BIGQUERY_VIEW";
+  const bq = run.source?.bigQuery;
+  const isMismatch =
+    run.status === "CONTROL_MISMATCH" ||
+    control?.matches === false ||
+    (control?.status != null && control.status.startsWith("ABORTED"));
+
+  return (
+    <Card
+      className={clsx(isMismatch && "border-status-danger/40")}
+      data-testid="run-control-card"
+    >
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <CardAccentBar />
+          <CardTitle>Cifra Control y Origen</CardTitle>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary">
+            {isBigQuery ? "bigquery view" : "gcs upload"}
+          </span>
+          {control != null && (
+            <Badge kind={isMismatch ? "danger" : "success"}>
+              {isMismatch ? "Descuadre" : "Cuadre OK"}
+            </Badge>
+          )}
+        </div>
+      </CardHeader>
+      <CardBody>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-xs">
+          {isBigQuery ? (
+            <>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                uri
+              </dt>
+              <dd className="font-mono text-foreground break-all">
+                {run.source?.uri ??
+                  (bq?.projectId && bq?.dataset && bq?.viewName
+                    ? `${bq.projectId}.${bq.dataset}.${bq.viewName}`
+                    : "—")}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                projectId
+              </dt>
+              <dd className="font-mono text-foreground">
+                {bq?.projectId ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                dataset
+              </dt>
+              <dd className="font-mono text-foreground">
+                {bq?.dataset ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                viewName
+              </dt>
+              <dd className="font-mono text-foreground">
+                {bq?.viewName ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                jobId
+              </dt>
+              <dd className="font-mono text-foreground">
+                {bq?.jobId ?? "—"}
+              </dd>
+            </>
+          ) : (
+            <>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                bucket
+              </dt>
+              <dd className="font-mono text-foreground">
+                {run.source?.bucket ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                objectId
+              </dt>
+              <dd className="font-mono text-foreground break-all">
+                {run.source?.objectId ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                size
+              </dt>
+              <dd className="font-mono text-foreground">
+                {run.source?.size ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                md5Hash
+              </dt>
+              <dd className="font-mono text-foreground break-all">
+                {run.source?.md5Hash ?? "—"}
+              </dd>
+            </>
+          )}
+
+          {control != null ? (
+            <>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                cabecera control
+              </dt>
+              <dd className="font-mono text-foreground">
+                {control.headerRaw ?? (isBigQuery ? "COUNT(*) BigQuery" : "—")}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                esperados (cabecera)
+              </dt>
+              <dd className="font-mono text-foreground">
+                {control.expectedRecords?.toLocaleString() ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                físicos leídos
+              </dt>
+              <dd className="font-mono text-foreground">
+                {control.physicalRecords?.toLocaleString() ?? "—"}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                diferencia
+              </dt>
+              <dd
+                className={clsx(
+                  "font-mono font-semibold",
+                  (control.discrepancy ?? 0) !== 0
+                    ? "text-status-danger"
+                    : "text-status-success",
+                )}
+              >
+                {control.discrepancy ?? 0}
+              </dd>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                estado control
+              </dt>
+              <dd className="font-mono text-foreground">
+                {control.status ?? "—"}
+              </dd>
+            </>
+          ) : (
+            <>
+              <dt className="text-foreground-subtle uppercase tracking-wide">
+                cifra control
+              </dt>
+              <dd className="text-xs text-foreground-muted">
+                Sin evento de cifra control registrado para esta corrida
+              </dd>
+            </>
+          )}
+        </dl>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-contrast-soft pt-3">
+          {run.source?.uploadEventId ? (
+            <Link to={`/events/${run.source.uploadEventId}`}>
+              <Button variant="ghost" size="sm">
+                Ver payload de GCS ↗
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled
+              title="Evento del upload aún no recibido o run legacy"
+            >
+              Ver payload de GCS ↗
+            </Button>
+          )}
+          {run.source?.orchestratorEventId ? (
+            <Link to={`/events/${run.source.orchestratorEventId}`}>
+              <Button variant="ghost" size="sm">
+                Ver comando del orchestator ↗
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled
+              title="Comando del orchestator aún no recibido o run legacy"
+            >
+              Ver comando del orchestator ↗
+            </Button>
+          )}
+          {control?.eventId && (
+            <Link to={`/events/${control.eventId}`}>
+              <Button variant="ghost" size="sm">
+                Ver evento de control ↗
+              </Button>
+            </Link>
+          )}
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+export function RunWorkerFunnelSection({ run }: { run: PipelineRunResponse }) {
+  const pt = run.parserTelemetry;
+  const wp = run.workerPersistence;
+
+  if (!pt && !wp) return null;
+
+  const totalExpectedChunks = getTotalExpectedChunks(run);
+  const errorSamples: PipelineRunErrorSample[] = pt?.errorsSample ?? [];
+  const effectiveInvalidFormat =
+    pt != null
+      ? Math.max(pt.recordsInvalidFormat ?? 0, errorSamples.length)
+      : 0;
+  const isInvalidSampleCapped =
+    pt != null &&
+    (pt.recordsInvalidFormat ?? 0) === 0 &&
+    errorSamples.length >= 50;
+  const effectiveRecordsRead =
+    pt != null
+      ? Math.max(
+          pt.recordsRead ?? 0,
+          (pt.recordsValidFormat ?? 0) +
+            effectiveInvalidFormat +
+            (pt.recordsFilteredOut ?? 0),
+        )
+      : 0;
+
+  const errorColumns: Column<PipelineRunErrorSample>[] = [
+    {
+      key: "chunkIndex",
+      header: "Chunk",
+      cell: (err) => (
+        <span className="font-mono text-xs text-foreground">
+          {err.chunkIndex ?? "—"}
+        </span>
+      ),
+    },
+    {
+      key: "line",
+      header: "Línea",
+      cell: (err) => (
+        <span className="font-mono text-xs text-foreground">
+          {err.line ?? err.lineNumber ?? "—"}
+        </span>
+      ),
+    },
+    {
+      key: "errorCode",
+      header: "Código",
+      cell: (err) => (
+        <Badge kind="danger">
+          {err.errorCode ?? err.reasonCode ?? "ERROR"}
+        </Badge>
+      ),
+    },
+    {
+      key: "message",
+      header: "Mensaje",
+      cell: (err) => (
+        <span className="text-xs text-foreground">
+          {err.message ?? err.reasonMessage ?? "—"}
+        </span>
+      ),
+    },
+    {
+      key: "recordKey",
+      header: "Preview / Llave",
+      cell: (err) => (
+        <span className="font-mono text-xs text-foreground-muted break-all">
+          {err.recordKey ?? err.rawPreview ?? "—"}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <Card data-testid="run-worker-funnel-section">
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <CardAccentBar />
+          <CardTitle>
+            Telemetría del Parser y Persistencia del Worker
+          </CardTitle>
+        </div>
+        <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+          embudo del worker
+        </span>
+      </CardHeader>
+      <CardBody className="flex flex-col gap-6">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* Sub-panel 1: Parser Telemetry */}
+          <div className="rounded-xl border border-border-contrast-soft bg-background-sunken/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                🧪 Telemetría del Parser (Validación Formato)
+              </h3>
+              {pt && (
+                <span className="font-mono text-xs text-foreground-muted">
+                  Chunks: {pt.completedChunks ?? 0} / {totalExpectedChunks}
+                </span>
+              )}
+            </div>
+            {pt ? (
+              <>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Leídos
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {isInvalidSampleCapped && (pt.recordsRead ?? 0) === 0
+                        ? `≥${effectiveRecordsRead.toLocaleString()}`
+                        : effectiveRecordsRead.toLocaleString()}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Formato Válido
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-status-success">
+                      {pt.recordsValidFormat?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Formato Inválido
+                    </dt>
+                    <dd
+                      className={clsx(
+                        "mt-1 font-mono text-sm font-bold",
+                        effectiveInvalidFormat > 0
+                          ? "text-status-danger"
+                          : "text-foreground",
+                      )}
+                    >
+                      {isInvalidSampleCapped
+                        ? `≥${effectiveInvalidFormat.toLocaleString()}`
+                        : effectiveInvalidFormat.toLocaleString()}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Filtrados
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {pt.recordsFilteredOut?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                </dl>
+                {pt.eventIds && pt.eventIds.length > 0 && (
+                  <div className="mt-3">
+                    <Link
+                      to={`/monitoring/runs/${encodeURIComponent(run.correlationId)}/worker-events#telemetry`}
+                    >
+                      <Button variant="ghost" size="sm">
+                        Ver eventos de telemetría ({pt.eventIds.length}) →
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="mt-3 text-xs text-foreground-subtle">
+                Sin eventos de telemetría del parser registrados.
+              </p>
+            )}
+          </div>
+
+          {/* Sub-panel 2: Worker Persistence */}
+          <div className="rounded-xl border border-border-contrast-soft bg-background-sunken/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                💾 Persistencia en MongoDB del Worker
+              </h3>
+              {wp && (
+                <span className="font-mono text-xs text-foreground-muted">
+                  Chunks: {wp.completedChunks ?? 0} / {totalExpectedChunks}
+                </span>
+              )}
+            </div>
+            {wp ? (
+              <>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Insertados (Nuevos)
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-status-success">
+                      {wp.recordsInserted?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Actualizados
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-primary">
+                      {wp.recordsUpdated?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Sin Cambios
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {wp.recordsUnchanged?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Lotes Guardados
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {wp.batchesSaved?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Errores BD
+                    </dt>
+                    <dd
+                      className={clsx(
+                        "mt-1 font-mono text-sm font-bold",
+                        (wp.recordsDbError ?? 0) > 0
+                          ? "text-status-danger"
+                          : "text-foreground",
+                      )}
+                    >
+                      {wp.recordsDbError?.toLocaleString() ?? "0"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-background-raised p-2.5">
+                    <dt className="text-[10px] uppercase text-foreground-subtle">
+                      Colecciones
+                    </dt>
+                    <dd className="mt-1 font-mono text-xs text-foreground">
+                      {wp.stateCollection ?? "—"} / {wp.batchesCollection ?? "—"}
+                    </dd>
+                  </div>
+                </dl>
+                {wp.eventIds && wp.eventIds.length > 0 && (
+                  <div className="mt-3">
+                    <Link
+                      to={`/monitoring/runs/${encodeURIComponent(run.correlationId)}/worker-events#persistence`}
+                    >
+                      <Button variant="ghost" size="sm">
+                        Ver eventos de persistencia ({wp.eventIds.length}) →
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="mt-3 text-xs text-foreground-subtle">
+                Sin eventos de persistencia del worker registrados.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {errorSamples.length > 0 && (
+          <div data-testid="parser-errors-sample-table">
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-status-danger">
+              Muestra de errores de formato ({errorSamples.length})
+            </h4>
+            <Table
+              columns={errorColumns}
+              rows={errorSamples}
+              getRowKey={(err) =>
+                `${err.chunkIndex ?? 0}-${err.line ?? 0}-${err.recordKey ?? ""}-${err.errorCode ?? ""}`
+              }
+            />
+          </div>
+        )}
+      </CardBody>
+    </Card>
   );
 }
 
@@ -285,6 +767,33 @@ export function RunDlqSection({
 }
 
 export function RunItemsEmptyState({ run }: { run: PipelineRunResponse }) {
+  if (run.status === "CONTROL_MISMATCH") {
+    return (
+      <div className="px-4 pb-6" data-testid="control-mismatch-items-notice">
+        <EmptyState
+          title="Corrida abortada por descuadre de cifra control"
+          description="El orquestador detectó una discrepancia entre la cifra control esperada en la cabecera y el número de líneas físicas del archivo, por lo que abortó el envío de chunks al worker."
+        />
+      </div>
+    );
+  }
+  const pt = run.parserTelemetry;
+  const ptValid = pt?.recordsValidFormat ?? 0;
+  const ptInvalid =
+    pt != null
+      ? Math.max(pt.recordsInvalidFormat ?? 0, pt.errorsSample?.length ?? 0)
+      : 0;
+  const parsed = run.counters?.parsed ?? 0;
+  if (pt != null && ptValid === 0 && ptInvalid > 0 && parsed === 0) {
+    return (
+      <div className="px-4 pb-6" data-testid="all-invalid-format-items-notice">
+        <EmptyState
+          title="0 lotes emitidos (100% de registros con formato inválido)"
+          description="El worker-parser rechazó todas las líneas evaluadas en memoria durante la etapa Parser Telemetry (0 registros con formato válido), por lo que se omitió la persistencia en MongoDB y no se generaron lotes XML hacia Estate Manager."
+        />
+      </div>
+    );
+  }
   if (isNoChangesCompletedRun(run)) {
     return (
       <div className="px-4 pb-6" data-testid="no-changes-items-notice">
@@ -321,6 +830,34 @@ export function RunDetail() {
     skip: !correlationId,
     ...pollingOpts,
   });
+
+  const diagramItemsQuery = useGetRunItemsQuery(
+    { correlationId, page: 0, pageSize: 200 },
+    { skip: !correlationId, ...pollingOpts },
+  );
+
+  const responseEventsQuery = useGetEventsQuery(
+    {
+      correlationId,
+      stage: "WORKER_MESSAGING_RESPONSE",
+      page: 0,
+      pageSize: 200,
+    },
+    { skip: !correlationId, ...pollingOpts },
+  );
+
+  const responseAcks = useMemo(
+    () =>
+      latestBatchAcks(
+        (responseEventsQuery.data?.items ?? []).map((event) => ({
+          fileName: event.fileName,
+          payloadRaw: event.payloadRaw,
+          attributes: event.attributes,
+          publishTime: event.publishTime,
+        })),
+      ),
+    [responseEventsQuery.data],
+  );
 
   const itemsQuery = useGetRunItemsQuery(
     { correlationId, page: itemsPage, pageSize: ITEMS_PAGE_SIZE },
@@ -414,28 +951,61 @@ export function RunDetail() {
 
   const run = runQuery.data;
   const stages = computeStageStatus(run);
+  const batchMode = isBatchEntity(run.entity);
 
   const itemColumns: Column<PipelineItemResponse>[] = [
     {
       key: "fileName",
-      header: "fileName",
+      header: batchMode ? "Lote" : "Item",
       cell: (it) => (
         <span className="font-mono text-xs text-foreground">{it.fileName}</span>
       ),
     },
     {
+      key: "request",
+      header: "Request",
+      cell: (it) => {
+        const exchange = overlayExchange(
+          describeBatchExchange(it),
+          ackForBatch(responseAcks, it.fileName),
+        );
+        return (
+          <BatchExchangeMark
+            label={exchange.requestLabel}
+            at={exchange.requestAt}
+          />
+        );
+      },
+    },
+    {
+      key: "response",
+      header: "Response",
+      cell: (it) => {
+        const exchange = overlayExchange(
+          describeBatchExchange(it),
+          ackForBatch(responseAcks, it.fileName),
+        );
+        const detail =
+          exchange.responseLabel === "Aceptado" &&
+          exchange.acceptedCount != null &&
+          exchange.acceptedCount > 0
+            ? `${exchange.acceptedCount.toLocaleString()} aceptados`
+            : exchange.responseLabel === "Rechazado"
+              ? "Estate Manager no lo aceptó"
+              : null;
+        return (
+          <BatchExchangeMark
+            label={exchange.responseLabel}
+            at={exchange.responseAt}
+            detail={detail}
+          />
+        );
+      },
+    },
+    {
       key: "status",
       header: "Status",
       cell: (it) => <ItemStatusBadge status={it.status} />,
-    },
-    {
-      key: "responseCount",
-      header: "Responses",
-      cell: (it) => (
-        <span className="font-mono text-xs text-foreground">
-          {it.responseCount}
-        </span>
-      ),
     },
     {
       key: "updatedAt",
@@ -452,11 +1022,13 @@ export function RunDetail() {
   ];
 
   const counters = run.counters;
-  const batchMode = isBatchEntity(run.entity);
   const kpis = buildRunKpis(run);
 
   const isStalled =
-    run.status === "STALLED" || run.status === "PARTIAL" || dlqCount > 0;
+    run.status === "STALLED" ||
+    run.status === "PARTIAL" ||
+    run.status === "CONTROL_MISMATCH" ||
+    dlqCount > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -639,80 +1211,21 @@ export function RunDetail() {
             <CardTitle>Flujo de la pipeline</CardTitle>
           </div>
           <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
-            4 stages
+            Worker Parser · Worker Messaging
           </span>
         </CardHeader>
         <CardBody>
-          <PipelineDiagram stages={stages} />
+          <PipelineDiagram
+            stages={stages}
+            run={run}
+            items={diagramItemsQuery.data?.items ?? []}
+            responseAcks={responseAcks}
+          />
         </CardBody>
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <CardAccentBar />
-              <CardTitle>Source</CardTitle>
-            </div>
-            <span className="rounded-full bg-primary-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary">
-              gcs upload
-            </span>
-          </CardHeader>
-          <CardBody>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-xs">
-              <dt className="text-foreground-subtle uppercase tracking-wide">bucket</dt>
-              <dd className="font-mono text-foreground">
-                {run.source?.bucket ?? "—"}
-              </dd>
-              <dt className="text-foreground-subtle uppercase tracking-wide">objectId</dt>
-              <dd className="font-mono text-foreground break-all">
-                {run.source?.objectId ?? "—"}
-              </dd>
-              <dt className="text-foreground-subtle uppercase tracking-wide">size</dt>
-              <dd className="font-mono text-foreground">
-                {run.source?.size ?? "—"}
-              </dd>
-              <dt className="text-foreground-subtle uppercase tracking-wide">md5Hash</dt>
-              <dd className="font-mono text-foreground break-all">
-                {run.source?.md5Hash ?? "—"}
-              </dd>
-            </dl>
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-contrast-soft pt-3">
-              {run.source?.uploadEventId ? (
-                <Link to={`/events/${run.source.uploadEventId}`}>
-                  <Button variant="ghost" size="sm">
-                    Ver payload de GCS ↗
-                  </Button>
-                </Link>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled
-                  title="Evento del upload aún no recibido o run legacy"
-                >
-                  Ver payload de GCS ↗
-                </Button>
-              )}
-              {run.source?.orchestratorEventId ? (
-                <Link to={`/events/${run.source.orchestratorEventId}`}>
-                  <Button variant="ghost" size="sm">
-                    Ver comando del orchestator ↗
-                  </Button>
-                </Link>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled
-                  title="Comando del orchestator aún no recibido o run legacy"
-                >
-                  Ver comando del orchestator ↗
-                </Button>
-              )}
-            </div>
-          </CardBody>
-        </Card>
+        <RunControlCard run={run} />
 
         <Card>
           <CardHeader>
@@ -741,11 +1254,18 @@ export function RunDetail() {
         </Card>
       </div>
 
+      <RunWorkerFunnelSection run={run} />
+
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
             <CardAccentBar />
-            <CardTitle>Items</CardTitle>
+            <div className="flex flex-col">
+              <CardTitle>{batchMode ? "Lotes" : "Items"}</CardTitle>
+              <span className="text-[11px] text-foreground-subtle">
+                Cuándo salió cada envío y si ya fue aceptado
+              </span>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             {itemsQuery.data && (

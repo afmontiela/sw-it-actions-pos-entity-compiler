@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li>{@code inProgress}: {@code UPLOADED}, {@code DISPATCHED}, {@code IN_PROGRESS}</li>
  *   <li>{@code completed}: {@code COMPLETED}</li>
- *   <li>{@code failed}: {@code PARTIAL}, {@code STALLED}</li>
+ *   <li>{@code failed}: {@code PARTIAL}, {@code STALLED}, {@code CONTROL_MISMATCH}</li>
  * </ul>
  */
 @Service
@@ -108,7 +108,7 @@ public class QueryDomainSummaryService implements QueryDomainSummariesUseCase {
             switch (status) {
                 case UPLOADED, DISPATCHED, IN_PROGRESS -> inProgress += count;
                 case COMPLETED -> completed += count;
-                case PARTIAL, STALLED -> failed += count;
+                case PARTIAL, STALLED, CONTROL_MISMATCH -> failed += count;
             }
         }
 

@@ -11,13 +11,9 @@ import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 /**
- * End-to-end aggregation of a single upload through the ingestion pipeline. Collection
- * name {@code pipelineRuns}; the Mongo {@code _id} is the natural
- * {@link #correlationId} propagated by the orchestrator — one upload yields one run.
- *
- * <p>The run is populated incrementally as events arrive — some fields (e.g. {@code source.size},
- * {@code source.md5Hash}) only materialize when the matching {@code gcsUpload} event is
- * joined by {@code source.gcsMessageId}, so late arrivals of either side are tolerated.
+ * End-to-end aggregation of a single upload or BigQuery extraction through the ingestion
+ * pipeline. Collection name {@code pipelineRuns}; the Mongo {@code _id} is the natural
+ * {@link #correlationId} propagated by the orchestrator.
  */
 @Document(collection = "pipelineRuns")
 @CompoundIndexes({
@@ -33,7 +29,8 @@ public class PipelineRun {
         IN_PROGRESS,
         COMPLETED,
         PARTIAL,
-        STALLED
+        STALLED,
+        CONTROL_MISMATCH
     }
 
     @Id
@@ -41,6 +38,9 @@ public class PipelineRun {
 
     private String entity;
     private Source source;
+    private Control control;
+    private ParserTelemetry parserTelemetry;
+    private WorkerPersistence workerPersistence;
     private List<Chunk> chunks = new ArrayList<>();
     private Counters counters = new Counters();
     private Status status;
@@ -74,6 +74,30 @@ public class PipelineRun {
 
     public void setSource(Source source) {
         this.source = source;
+    }
+
+    public Control getControl() {
+        return control;
+    }
+
+    public void setControl(Control control) {
+        this.control = control;
+    }
+
+    public ParserTelemetry getParserTelemetry() {
+        return parserTelemetry;
+    }
+
+    public void setParserTelemetry(ParserTelemetry parserTelemetry) {
+        this.parserTelemetry = parserTelemetry;
+    }
+
+    public WorkerPersistence getWorkerPersistence() {
+        return workerPersistence;
+    }
+
+    public void setWorkerPersistence(WorkerPersistence workerPersistence) {
+        this.workerPersistence = workerPersistence;
     }
 
     public List<Chunk> getChunks() {
@@ -133,16 +157,35 @@ public class PipelineRun {
     }
 
     public static class Source {
+        private String type;
+        private String uri;
         private String bucket;
         private String objectId;
         private String generation;
         private String gcsMessageId;
         private Long size;
         private String md5Hash;
+        private BigQuerySource bigQuery;
         private ObjectId uploadEventId;
         private ObjectId orchestratorEventId;
 
         public Source() {
+        }
+
+        public String getType() {
+            return type;
+        }
+
+        public void setType(String type) {
+            this.type = type;
+        }
+
+        public String getUri() {
+            return uri;
+        }
+
+        public void setUri(String uri) {
+            this.uri = uri;
         }
 
         public String getBucket() {
@@ -193,6 +236,14 @@ public class PipelineRun {
             this.md5Hash = md5Hash;
         }
 
+        public BigQuerySource getBigQuery() {
+            return bigQuery;
+        }
+
+        public void setBigQuery(BigQuerySource bigQuery) {
+            this.bigQuery = bigQuery;
+        }
+
         public ObjectId getUploadEventId() {
             return uploadEventId;
         }
@@ -207,6 +258,456 @@ public class PipelineRun {
 
         public void setOrchestratorEventId(ObjectId orchestratorEventId) {
             this.orchestratorEventId = orchestratorEventId;
+        }
+    }
+
+    public static class BigQuerySource {
+        private String projectId;
+        private String dataset;
+        private String viewName;
+        private String jobId;
+        private Instant queryTimestamp;
+        private String filterCriteria;
+
+        public BigQuerySource() {
+        }
+
+        public String getProjectId() {
+            return projectId;
+        }
+
+        public void setProjectId(String projectId) {
+            this.projectId = projectId;
+        }
+
+        public String getDataset() {
+            return dataset;
+        }
+
+        public void setDataset(String dataset) {
+            this.dataset = dataset;
+        }
+
+        public String getViewName() {
+            return viewName;
+        }
+
+        public void setViewName(String viewName) {
+            this.viewName = viewName;
+        }
+
+        public String getJobId() {
+            return jobId;
+        }
+
+        public void setJobId(String jobId) {
+            this.jobId = jobId;
+        }
+
+        public Instant getQueryTimestamp() {
+            return queryTimestamp;
+        }
+
+        public void setQueryTimestamp(Instant queryTimestamp) {
+            this.queryTimestamp = queryTimestamp;
+        }
+
+        public String getFilterCriteria() {
+            return filterCriteria;
+        }
+
+        public void setFilterCriteria(String filterCriteria) {
+            this.filterCriteria = filterCriteria;
+        }
+    }
+
+    public static class Control {
+        private String headerRaw;
+        private Integer expectedRecords;
+        private Integer physicalRecords;
+        private Boolean matches;
+        private Integer discrepancy;
+        private String status;
+        private Integer totalChunkCount;
+        private ObjectId eventId;
+
+        public Control() {
+        }
+
+        public String getHeaderRaw() {
+            return headerRaw;
+        }
+
+        public void setHeaderRaw(String headerRaw) {
+            this.headerRaw = headerRaw;
+        }
+
+        public Integer getExpectedRecords() {
+            return expectedRecords;
+        }
+
+        public void setExpectedRecords(Integer expectedRecords) {
+            this.expectedRecords = expectedRecords;
+        }
+
+        public Integer getPhysicalRecords() {
+            return physicalRecords;
+        }
+
+        public void setPhysicalRecords(Integer physicalRecords) {
+            this.physicalRecords = physicalRecords;
+        }
+
+        public Boolean getMatches() {
+            return matches;
+        }
+
+        public void setMatches(Boolean matches) {
+            this.matches = matches;
+        }
+
+        public Integer getDiscrepancy() {
+            return discrepancy;
+        }
+
+        public void setDiscrepancy(Integer discrepancy) {
+            this.discrepancy = discrepancy;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public void setStatus(String status) {
+            this.status = status;
+        }
+
+        public Integer getTotalChunkCount() {
+            return totalChunkCount;
+        }
+
+        public void setTotalChunkCount(Integer totalChunkCount) {
+            this.totalChunkCount = totalChunkCount;
+        }
+
+        public ObjectId getEventId() {
+            return eventId;
+        }
+
+        public void setEventId(ObjectId eventId) {
+            this.eventId = eventId;
+        }
+    }
+
+    public static class ParserTelemetry {
+        private Integer expectedChunkRecords = 0;
+        private Integer recordsRead = 0;
+        private Integer recordsValidFormat = 0;
+        private Integer recordsInvalidFormat = 0;
+        private Integer recordsFilteredOut = 0;
+        private Integer completedChunks = 0;
+        private List<Integer> processedChunkIndices = new ArrayList<>();
+        private List<ErrorSample> errorsSample = new ArrayList<>();
+        private List<ObjectId> eventIds = new ArrayList<>();
+
+        public ParserTelemetry() {
+        }
+
+        public Integer getExpectedChunkRecords() {
+            return expectedChunkRecords;
+        }
+
+        public void setExpectedChunkRecords(Integer expectedChunkRecords) {
+            this.expectedChunkRecords = expectedChunkRecords;
+        }
+
+        public Integer getRecordsRead() {
+            return recordsRead;
+        }
+
+        public void setRecordsRead(Integer recordsRead) {
+            this.recordsRead = recordsRead;
+        }
+
+        public Integer getRecordsValidFormat() {
+            return recordsValidFormat;
+        }
+
+        public void setRecordsValidFormat(Integer recordsValidFormat) {
+            this.recordsValidFormat = recordsValidFormat;
+        }
+
+        public Integer getRecordsInvalidFormat() {
+            return recordsInvalidFormat;
+        }
+
+        public void setRecordsInvalidFormat(Integer recordsInvalidFormat) {
+            this.recordsInvalidFormat = recordsInvalidFormat;
+        }
+
+        public Integer getRecordsFilteredOut() {
+            return recordsFilteredOut;
+        }
+
+        public void setRecordsFilteredOut(Integer recordsFilteredOut) {
+            this.recordsFilteredOut = recordsFilteredOut;
+        }
+
+        public Integer getCompletedChunks() {
+            return completedChunks;
+        }
+
+        public void setCompletedChunks(Integer completedChunks) {
+            this.completedChunks = completedChunks;
+        }
+
+        public List<Integer> getProcessedChunkIndices() {
+            return processedChunkIndices;
+        }
+
+        public void setProcessedChunkIndices(List<Integer> processedChunkIndices) {
+            this.processedChunkIndices = processedChunkIndices;
+        }
+
+        public List<ErrorSample> getErrorsSample() {
+            return errorsSample;
+        }
+
+        public void setErrorsSample(List<ErrorSample> errorsSample) {
+            this.errorsSample = errorsSample;
+        }
+
+        public List<ObjectId> getEventIds() {
+            return eventIds;
+        }
+
+        public void setEventIds(List<ObjectId> eventIds) {
+            this.eventIds = eventIds;
+        }
+    }
+
+    public static class ErrorSample {
+        private Integer chunkIndex;
+        private Integer line;
+        private String recordKey;
+        private String errorCode;
+        private String message;
+
+        public ErrorSample() {
+        }
+
+        public Integer getChunkIndex() {
+            return chunkIndex;
+        }
+
+        public void setChunkIndex(Integer chunkIndex) {
+            this.chunkIndex = chunkIndex;
+        }
+
+        public Integer getLine() {
+            return line;
+        }
+
+        public void setLine(Integer line) {
+            this.line = line;
+        }
+
+        public String getRecordKey() {
+            return recordKey;
+        }
+
+        public void setRecordKey(String recordKey) {
+            this.recordKey = recordKey;
+        }
+
+        public String getErrorCode() {
+            return errorCode;
+        }
+
+        public void setErrorCode(String errorCode) {
+            this.errorCode = errorCode;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+
+        public void setMessage(String message) {
+            this.message = message;
+        }
+    }
+
+    public static class WorkerPersistence {
+        private String stateCollection;
+        private String batchesCollection;
+        private Integer recordsEvaluated = 0;
+        private Integer recordsInserted = 0;
+        private Integer recordsUpdated = 0;
+        private Integer recordsUnchanged = 0;
+        private Integer recordsDbError = 0;
+        private Integer recordsToEmit = 0;
+        private Integer batchesSaved = 0;
+        private Integer completedChunks = 0;
+        private List<Integer> processedChunkIndices = new ArrayList<>();
+        private List<PersistedBatch> batches = new ArrayList<>();
+        private List<ObjectId> eventIds = new ArrayList<>();
+
+        public WorkerPersistence() {
+        }
+
+        public String getStateCollection() {
+            return stateCollection;
+        }
+
+        public void setStateCollection(String stateCollection) {
+            this.stateCollection = stateCollection;
+        }
+
+        public String getBatchesCollection() {
+            return batchesCollection;
+        }
+
+        public void setBatchesCollection(String batchesCollection) {
+            this.batchesCollection = batchesCollection;
+        }
+
+        public Integer getRecordsEvaluated() {
+            return recordsEvaluated;
+        }
+
+        public void setRecordsEvaluated(Integer recordsEvaluated) {
+            this.recordsEvaluated = recordsEvaluated;
+        }
+
+        public Integer getRecordsInserted() {
+            return recordsInserted;
+        }
+
+        public void setRecordsInserted(Integer recordsInserted) {
+            this.recordsInserted = recordsInserted;
+        }
+
+        public Integer getRecordsUpdated() {
+            return recordsUpdated;
+        }
+
+        public void setRecordsUpdated(Integer recordsUpdated) {
+            this.recordsUpdated = recordsUpdated;
+        }
+
+        public Integer getRecordsUnchanged() {
+            return recordsUnchanged;
+        }
+
+        public void setRecordsUnchanged(Integer recordsUnchanged) {
+            this.recordsUnchanged = recordsUnchanged;
+        }
+
+        public Integer getRecordsDbError() {
+            return recordsDbError;
+        }
+
+        public void setRecordsDbError(Integer recordsDbError) {
+            this.recordsDbError = recordsDbError;
+        }
+
+        public Integer getRecordsToEmit() {
+            return recordsToEmit;
+        }
+
+        public void setRecordsToEmit(Integer recordsToEmit) {
+            this.recordsToEmit = recordsToEmit;
+        }
+
+        public Integer getBatchesSaved() {
+            return batchesSaved;
+        }
+
+        public void setBatchesSaved(Integer batchesSaved) {
+            this.batchesSaved = batchesSaved;
+        }
+
+        public Integer getCompletedChunks() {
+            return completedChunks;
+        }
+
+        public void setCompletedChunks(Integer completedChunks) {
+            this.completedChunks = completedChunks;
+        }
+
+        public List<Integer> getProcessedChunkIndices() {
+            return processedChunkIndices;
+        }
+
+        public void setProcessedChunkIndices(List<Integer> processedChunkIndices) {
+            this.processedChunkIndices = processedChunkIndices;
+        }
+
+        public List<PersistedBatch> getBatches() {
+            return batches;
+        }
+
+        public void setBatches(List<PersistedBatch> batches) {
+            this.batches = batches;
+        }
+
+        public List<ObjectId> getEventIds() {
+            return eventIds;
+        }
+
+        public void setEventIds(List<ObjectId> eventIds) {
+            this.eventIds = eventIds;
+        }
+    }
+
+    public static class PersistedBatch {
+        private Integer chunkIndex;
+        private Integer batchSeq;
+        private String batchKey;
+        private String fileName;
+        private Integer recordCount;
+
+        public PersistedBatch() {
+        }
+
+        public Integer getChunkIndex() {
+            return chunkIndex;
+        }
+
+        public void setChunkIndex(Integer chunkIndex) {
+            this.chunkIndex = chunkIndex;
+        }
+
+        public Integer getBatchSeq() {
+            return batchSeq;
+        }
+
+        public void setBatchSeq(Integer batchSeq) {
+            this.batchSeq = batchSeq;
+        }
+
+        public String getBatchKey() {
+            return batchKey;
+        }
+
+        public void setBatchKey(String batchKey) {
+            this.batchKey = batchKey;
+        }
+
+        public String getFileName() {
+            return fileName;
+        }
+
+        public void setFileName(String fileName) {
+            this.fileName = fileName;
+        }
+
+        public Integer getRecordCount() {
+            return recordCount;
+        }
+
+        public void setRecordCount(Integer recordCount) {
+            this.recordCount = recordCount;
         }
     }
 

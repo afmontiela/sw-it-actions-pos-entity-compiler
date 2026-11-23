@@ -21,7 +21,10 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 public sealed interface PipelineProjectionResult permits
         PipelineProjectionResult.NoOpResult,
         PipelineProjectionResult.GcsUploadResult,
+        PipelineProjectionResult.OrchestratorControlResult,
         PipelineProjectionResult.OrchestratorResult,
+        PipelineProjectionResult.ParserTelemetryResult,
+        PipelineProjectionResult.WorkerPersistenceResult,
         PipelineProjectionResult.ParserOutputResult,
         PipelineProjectionResult.MessagingResponseResult,
         PipelineProjectionResult.DlqResult {
@@ -54,6 +57,26 @@ public sealed interface PipelineProjectionResult permits
     }
 
     /**
+     * Intent: upsert the {@link PipelineRun} for this {@code correlationId} with the
+     * run-level {@link PipelineRun.Control} and polymorphic {@link PipelineRun.Source}
+     * metadata published once per run on {@code orchestrator.control}. Does not append to
+     * {@code chunks[]}. Sets {@code counters.expectedItems} directly to
+     * {@link #expectedItemsSet} (when non-null) so out-of-order {@code ORCHESTRATOR} chunk
+     * events never double-count expected items.
+     */
+    record OrchestratorControlResult(
+            String correlationId,
+            String entity,
+            PipelineRun.Source source,
+            PipelineRun.Control control,
+            Instant uploadedAt,
+            Instant dispatchedAt,
+            Instant lastEventAt,
+            Integer expectedItemsSet,
+            PipelineRunStatus nextStatus) implements PipelineProjectionResult {
+    }
+
+    /**
      * Intent: upsert the {@link PipelineRun} for this {@code correlationId}. The adapter
      * builds the Mongo {@code Update} with {@code $setOnInsert} for first-time fields
      * ({@code counters.parsed}/{@code responded}/{@code accepted}/{@code dlq} seeded to 0) + {@code
@@ -63,7 +86,9 @@ public sealed interface PipelineProjectionResult permits
      * {@code runUpdated}.
      *
      * @param expectedItemsInc  always 0 for chunks with missing {@code startLine} or
-     *                          {@code endLine}; otherwise {@code endLine - startLine + 1}.
+     *                          {@code endLine}, or when {@code control.physicalRecords}
+     *                          is already present on the run; otherwise
+     *                          {@code endLine - startLine + 1}.
      */
     record OrchestratorResult(
             String correlationId,
@@ -74,6 +99,34 @@ public sealed interface PipelineProjectionResult permits
             Instant dispatchedAt,
             Instant lastEventAt,
             int expectedItemsInc,
+            PipelineRunStatus nextStatus) implements PipelineProjectionResult {
+    }
+
+    /**
+     * Intent: update {@code parserTelemetry} on the {@link PipelineRun} for this
+     * {@code correlationId}, transition {@code DISPATCHED -> IN_PROGRESS}, and emit
+     * {@code runUpdated}.
+     */
+    record ParserTelemetryResult(
+            String correlationId,
+            String entity,
+            PipelineRun.ParserTelemetry parserTelemetry,
+            Instant lastEventAt,
+            PipelineRunStatus nextStatus) implements PipelineProjectionResult {
+    }
+
+    /**
+     * Intent: update {@code workerPersistence} on the {@link PipelineRun} for this
+     * {@code correlationId}, transition status (including reactive reconciliation to
+     * {@code COMPLETED} / {@code PARTIAL} when all chunks have persisted and
+     * {@code batchesSaved == 0} or {@code responded >= batchesSaved}), and emit
+     * {@code runUpdated}.
+     */
+    record WorkerPersistenceResult(
+            String correlationId,
+            String entity,
+            PipelineRun.WorkerPersistence workerPersistence,
+            Instant lastEventAt,
             PipelineRunStatus nextStatus) implements PipelineProjectionResult {
     }
 
@@ -110,7 +163,8 @@ public sealed interface PipelineProjectionResult permits
             PipelineItem.Response response,
             String correlationId,
             Instant updatedAt,
-            IfResponseAdded ifResponseAdded) implements PipelineProjectionResult {
+            IfResponseAdded ifResponseAdded,
+            boolean callAccepted) implements PipelineProjectionResult {
 
         /**
          * Conditional effects that apply ONLY when the response push actually mutated

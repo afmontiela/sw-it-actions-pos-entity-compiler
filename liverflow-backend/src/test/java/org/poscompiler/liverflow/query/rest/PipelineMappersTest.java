@@ -69,6 +69,57 @@ class PipelineMappersTest {
     }
 
     @Test
+    void mapsPipelineRunWithControlParserTelemetryAndWorkerPersistence() {
+        String ctrlHex = new ObjectId().toHexString();
+        String telHex = new ObjectId().toHexString();
+        String wpHex = new ObjectId().toHexString();
+        PipelineRun.BigQuerySource bq = new PipelineRun.BigQuerySource(
+                "crp-dev-proj", "pos_ds", "vw_employees_delta", "job-1",
+                Instant.parse("2026-10-13T10:00:00Z"), "delta");
+        PipelineRun.Source source = new PipelineRun.Source(
+                "BIGQUERY_VIEW", "bq://crp-dev-proj.pos_ds.vw_employees_delta",
+                null, null, null, null, null, null, bq, null, ctrlHex);
+        PipelineRun.Control control = new PipelineRun.Control(
+                null, 850, 850, true, 0, "DISPATCHED", 1, ctrlHex);
+        PipelineRun.ParserTelemetry pt = new PipelineRun.ParserTelemetry(
+                850, 850, 849, 1, 0, 1, List.of(0),
+                List.of(new PipelineRun.ErrorSample(0, 10, "emp=1", "INVALID_EMAIL", "bad")),
+                List.of(telHex));
+        PipelineRun.WorkerPersistence wp = new PipelineRun.WorkerPersistence(
+                "employees", "employeeBatches", 849, 100, 50, 699, 0, 150, 2, 1,
+                List.of(0),
+                List.of(new PipelineRun.PersistedBatch(0, 0, "b-0", "emp-0-0.xml", 100)),
+                List.of(wpHex));
+
+        PipelineRun run = new PipelineRun(
+                "cid-stage-telemetry",
+                "employee",
+                source,
+                control,
+                pt,
+                wp,
+                List.of(),
+                new PipelineRun.Counters(850, 2, 2, 150, 0),
+                PipelineRunStatus.PARTIAL,
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:01Z"),
+                Instant.parse("2026-10-13T10:01:00Z"),
+                Instant.parse("2026-10-13T10:01:00Z"));
+
+        PipelineRunResponse response = PipelineRunMapper.toResponse(run);
+
+        assertEquals("BIGQUERY_VIEW", response.source().type());
+        assertEquals("vw_employees_delta", response.source().bigQuery().viewName());
+        assertEquals(850, response.control().expectedRecords());
+        assertEquals(ctrlHex, response.control().eventId());
+        assertEquals(849, response.parserTelemetry().recordsValidFormat());
+        assertEquals(1, response.parserTelemetry().errorsSample().size());
+        assertEquals(699, response.workerPersistence().recordsUnchanged());
+        assertEquals(2, response.workerPersistence().batchesSaved());
+        assertEquals(1, response.workerPersistence().batches().size());
+    }
+
+    @Test
     void mapsPipelineRunWithNullSourceAndEmptyChunks() {
         PipelineRun run = new PipelineRun(
                 "cid-empty",

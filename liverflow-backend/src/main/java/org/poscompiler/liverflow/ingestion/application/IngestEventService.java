@@ -3,6 +3,7 @@ package org.poscompiler.liverflow.ingestion.application;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -13,6 +14,23 @@ import java.util.Set;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
+import org.poscompiler.liverflow.ingestion.core.port.in.IngestEventUseCase;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjection;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.OrchestratorControlInput;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.ParserTelemetryInput;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.WorkerPersistenceInput;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult.IfResponseAdded;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.NoOpResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.OrchestratorControlResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.OrchestratorResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.ParserOutputResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.ParserTelemetryResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.WorkerPersistenceResult;
 import org.poscompiler.liverflow.shared.core.model.IncomingMessage;
 import org.poscompiler.liverflow.shared.core.model.ParsedXmlData;
 import org.poscompiler.liverflow.shared.core.model.PipelineEvent;
@@ -23,39 +41,26 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRunCounter;
 import org.poscompiler.liverflow.shared.core.model.PipelineStage;
 import org.poscompiler.liverflow.shared.core.model.ResponseAck;
 import org.poscompiler.liverflow.shared.core.model.UploadInfo;
-import org.poscompiler.liverflow.ingestion.core.port.in.IngestEventUseCase;
 import org.poscompiler.liverflow.shared.core.port.out.DomainEventPublisherPort;
 import org.poscompiler.liverflow.shared.core.port.out.PipelineEventRepositoryPort;
 import org.poscompiler.liverflow.shared.core.port.out.PipelineItemRepositoryPort;
 import org.poscompiler.liverflow.shared.core.port.out.PipelineRunRepositoryPort;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjection;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult.IfResponseAdded;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.NoOpResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.OrchestratorResult;
-import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.ParserOutputResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 /**
  * Application-layer entry point of the ingestion pipeline. Implements the inbound port
  * {@link IngestEventUseCase} and encapsulates the full "log + append + apply + broadcast"
- * sequence that every one of the four event handlers used to inline (one copy per
- * handler, slightly different log formats, duplicated boilerplate).
+ * sequence that every event handler delegates to.
  */
 @Service
 public class IngestEventService implements IngestEventUseCase {
@@ -79,6 +84,7 @@ public class IngestEventService implements IngestEventUseCase {
     private final DomainEventPublisherPort eventPublisher;
     private final PipelineProjection projection;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final Object[] correlationLocks = new Object[64];
 
     public IngestEventService(PipelineEventRepositoryPort eventRepositoryPort,
                               PipelineRunRepositoryPort runRepositoryPort,
@@ -90,6 +96,16 @@ public class IngestEventService implements IngestEventUseCase {
         this.itemRepositoryPort = itemRepositoryPort;
         this.eventPublisher = eventPublisher;
         this.projection = projection;
+        for (int i = 0; i < correlationLocks.length; i++) {
+            correlationLocks[i] = new Object();
+        }
+    }
+
+    private Object lockForCorrelation(String correlationId) {
+        if (correlationId == null) {
+            return correlationLocks[0];
+        }
+        return correlationLocks[Math.floorMod(correlationId.hashCode(), correlationLocks.length)];
     }
 
     @Override
@@ -106,14 +122,13 @@ public class IngestEventService implements IngestEventUseCase {
 
         switch (persisted.stage()) {
             case GCS_UPLOAD -> applyGcsUpload(persisted);
+            case ORCHESTRATOR_CONTROL -> applyOrchestratorControl(persisted);
             case ORCHESTRATOR -> applyOrchestrator(persisted);
+            case PARSER_TELEMETRY -> applyParserTelemetry(persisted);
+            case WORKER_PERSISTENCE -> applyWorkerPersistence(persisted);
             case WORKER_MESSAGING_REQUEST -> applyParserOutput(persisted, message.payloadAsUtf8());
             case WORKER_MESSAGING_RESPONSE -> applyMessagingResponse(persisted);
             case DLQ -> applyDlq(persisted);
-            default -> throw new IllegalStateException(
-                    "Unhandled pipeline stage " + persisted.stage()
-                            + " for event messageId=" + persisted.messageId()
-                            + ". Update IngestEventService.ingest() when adding a new stage.");
         }
     }
 
@@ -131,17 +146,27 @@ public class IngestEventService implements IngestEventUseCase {
         String rawUtf8 = message.payloadAsUtf8();
         String correlationId = firstNonBlankMapValue(attributes, ATTR_CORRELATION_ID, "correlationId");
         String fileName = firstNonBlankMapValue(attributes, ATTR_FILE_NAME, "fileName");
-        String moduleName = firstNonBlankMapValue(attributes, ATTR_MODULE_NAME, "moduleName");
+        String moduleName = firstNonBlankMapValue(attributes, ATTR_MODULE_NAME, "moduleName", "entity");
 
-        if (correlationId == null && (stage == PipelineStage.ORCHESTRATOR
+        if (correlationId == null && (stage == PipelineStage.ORCHESTRATOR_CONTROL
+                || stage == PipelineStage.ORCHESTRATOR
+                || stage == PipelineStage.PARSER_TELEMETRY
+                || stage == PipelineStage.WORKER_PERSISTENCE
                 || stage == PipelineStage.WORKER_MESSAGING_RESPONSE
                 || stage == PipelineStage.DLQ)) {
             correlationId = extractJsonTextField(rawUtf8, "correlationId");
         }
-        if (fileName == null && stage == PipelineStage.WORKER_MESSAGING_RESPONSE) {
-            fileName = extractJsonTextField(rawUtf8, "fileName");
+        if (stage == PipelineStage.WORKER_MESSAGING_RESPONSE) {
+            String fromBody = extractJsonTextField(rawUtf8, "fileName");
+            if (fromBody != null) {
+                fileName = fromBody;
+            }
         }
-        if (moduleName == null && stage == PipelineStage.DLQ) {
+        if (moduleName == null && (stage == PipelineStage.ORCHESTRATOR_CONTROL
+                || stage == PipelineStage.ORCHESTRATOR
+                || stage == PipelineStage.PARSER_TELEMETRY
+                || stage == PipelineStage.WORKER_PERSISTENCE
+                || stage == PipelineStage.DLQ)) {
             moduleName = extractJsonTextField(rawUtf8, "entity");
         }
 
@@ -228,25 +253,154 @@ public class IngestEventService implements IngestEventUseCase {
         }
     }
 
+    // -- Orchestrator Control -----------------------------------------------------------
+
+    void applyOrchestratorControl(PipelineEvent event) {
+        synchronized (lockForCorrelation(event.correlationId())) {
+            PipelineProjectionContext context = buildOrchestratorControlContext(event);
+            PipelineProjectionResult result = projection.project(event, context);
+            switch (result) {
+                case NoOpResult n -> log.warn(
+                        "orchestrator-control event skipped: {}. messageId={}",
+                        n.reason(), event.messageId());
+                case OrchestratorControlResult oc -> {
+                    boolean wasInserted = runRepositoryPort.upsertFromOrchestratorControl(oc);
+                    if (wasInserted) {
+                        eventPublisher.runCreated(oc.correlationId());
+                    } else {
+                        eventPublisher.runUpdated(oc.correlationId());
+                    }
+                }
+                default -> throw new IllegalStateException(
+                        "Unexpected projection result for ORCHESTRATOR_CONTROL: " + result);
+            }
+        }
+    }
+
+    private PipelineProjectionContext buildOrchestratorControlContext(PipelineEvent event) {
+        Map<String, String> attrs = event.attributes() == null ? Map.of() : event.attributes();
+        OrchestratorControlInput input = parseOrchestratorControlInput(event);
+
+        String bucket = input != null && input.sourceBucket() != null
+                ? input.sourceBucket()
+                : attrs.get(ATTR_SOURCE_BUCKET);
+        String objectId = input != null && input.sourceObjectId() != null
+                ? input.sourceObjectId()
+                : attrs.get(ATTR_SOURCE_OBJECT_ID);
+        String gsCandidate = input != null
+                ? (input.filePath() != null ? input.filePath() : input.sourceUri())
+                : null;
+        if ((bucket == null || objectId == null) && gsCandidate != null) {
+            String[] parsedGs = parseGsFilePath(gsCandidate);
+            if (parsedGs != null) {
+                if (bucket == null) {
+                    bucket = parsedGs[0];
+                }
+                if (objectId == null) {
+                    objectId = parsedGs[1];
+                }
+            }
+        }
+
+        Optional<UploadInfo> uploadInfo = lookupUploadInfo(attrs.get(ATTR_GCS_MESSAGE_ID), bucket, objectId);
+        String correlationId = event.correlationId();
+        Optional<PipelineRun> currentRun = (correlationId != null && !correlationId.isBlank())
+                ? runRepositoryPort.findById(correlationId)
+                : Optional.empty();
+        return PipelineProjectionContext.forOrchestratorControl(uploadInfo, input, currentRun);
+    }
+
+    private OrchestratorControlInput parseOrchestratorControlInput(PipelineEvent event) {
+        JsonNode payload = tryParseJson(event.payloadRaw());
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        String entity = textOrNull(payload.get("entity"));
+        Integer totalChunkCount = intOrNull(payload.get("totalChunkCount"));
+        String filePath = textOrNull(payload.get("filePath"));
+
+        String sourceType = null;
+        String sourceUri = null;
+        String sourceBucket = null;
+        String sourceObjectId = null;
+        PipelineRun.BigQuerySource bigQuery = null;
+
+        JsonNode sourceNode = payload.get("source");
+        if (sourceNode != null && sourceNode.isObject()) {
+            sourceType = textOrNull(sourceNode.get("type"));
+            sourceUri = textOrNull(sourceNode.get("uri"));
+            sourceBucket = textOrNull(sourceNode.get("bucket"));
+            sourceObjectId = textOrNull(sourceNode.get("objectId"));
+            JsonNode bqNode = sourceNode.get("bigQuery");
+            if (bqNode != null && bqNode.isObject()) {
+                String jobId = firstNonNullText(bqNode, "jobId", "queryJobId");
+                Instant queryTs = instantOrNull(bqNode.get("queryTimestamp"));
+                if (queryTs == null) {
+                    queryTs = instantOrNull(bqNode.get("snapshotTimestamp"));
+                }
+                String filter = firstNonNullText(bqNode, "filterCriteria", "partitionFilter");
+                bigQuery = new PipelineRun.BigQuerySource(
+                        textOrNull(bqNode.get("projectId")),
+                        textOrNull(bqNode.get("dataset")),
+                        textOrNull(bqNode.get("viewName")),
+                        jobId,
+                        queryTs,
+                        filter);
+            }
+        }
+
+        PipelineRun.Control control = null;
+        JsonNode controlNode = payload.get("control");
+        if (controlNode != null && controlNode.isObject()) {
+            Integer ctrlTotalChunks = intOrNull(controlNode.get("totalChunkCount"));
+            String ctrlStatus = textOrNull(controlNode.get("status"));
+            if (ctrlStatus == null) {
+                ctrlStatus = textOrNull(payload.get("status"));
+            }
+            control = new PipelineRun.Control(
+                    textOrNull(controlNode.get("headerRaw")),
+                    intOrNull(controlNode.get("expectedRecords")),
+                    intOrNull(controlNode.get("physicalRecords")),
+                    boolOrNull(controlNode.get("matches")),
+                    intOrNull(controlNode.get("discrepancy")),
+                    ctrlStatus,
+                    totalChunkCount != null ? totalChunkCount : ctrlTotalChunks,
+                    event.id());
+        }
+
+        return new OrchestratorControlInput(
+                entity,
+                totalChunkCount,
+                filePath,
+                sourceType,
+                sourceUri,
+                sourceBucket,
+                sourceObjectId,
+                bigQuery,
+                control);
+    }
+
     // -- Orchestrator -------------------------------------------------------------------
 
     void applyOrchestrator(PipelineEvent event) {
-        PipelineProjectionContext context = buildOrchestratorContext(event);
-        PipelineProjectionResult result = projection.project(event, context);
-        switch (result) {
-            case NoOpResult n -> log.warn(
-                    "orchestrator event skipped: {}. messageId={}",
-                    n.reason(), event.messageId());
-            case OrchestratorResult o -> {
-                boolean wasInserted = runRepositoryPort.upsertFromOrchestrator(o);
-                if (wasInserted) {
-                    eventPublisher.runCreated(o.correlationId());
-                } else {
-                    eventPublisher.runUpdated(o.correlationId());
+        synchronized (lockForCorrelation(event.correlationId())) {
+            PipelineProjectionContext context = buildOrchestratorContext(event);
+            PipelineProjectionResult result = projection.project(event, context);
+            switch (result) {
+                case NoOpResult n -> log.warn(
+                        "orchestrator event skipped: {}. messageId={}",
+                        n.reason(), event.messageId());
+                case OrchestratorResult o -> {
+                    boolean wasInserted = runRepositoryPort.upsertFromOrchestrator(o);
+                    if (wasInserted) {
+                        eventPublisher.runCreated(o.correlationId());
+                    } else {
+                        eventPublisher.runUpdated(o.correlationId());
+                    }
                 }
+                default -> throw new IllegalStateException(
+                        "Unexpected projection result for ORCHESTRATOR: " + result);
             }
-            default -> throw new IllegalStateException(
-                    "Unexpected projection result for ORCHESTRATOR: " + result);
         }
     }
 
@@ -254,71 +408,21 @@ public class IngestEventService implements IngestEventUseCase {
         Map<String, String> attrs = event.attributes() == null ? Map.of() : event.attributes();
         PipelineRun.Chunk chunk = coreChunkFromPayload(event);
 
-        String gcsMessageId = attrs.get(ATTR_GCS_MESSAGE_ID);
-        Optional<PipelineEvent> upload = Optional.empty();
-        if (gcsMessageId != null && !gcsMessageId.isBlank()) {
-            Optional<PipelineEvent> byMsgId = eventRepositoryPort
-                    .findByStageAndMessageId(PipelineStage.GCS_UPLOAD, gcsMessageId);
-            if (byMsgId != null) {
-                upload = byMsgId;
-            }
-        }
-        if (upload.isEmpty()) {
-            String bucket = attrs.get(ATTR_SOURCE_BUCKET);
-            String objectId = attrs.get(ATTR_SOURCE_OBJECT_ID);
-            if ((bucket == null || objectId == null) && chunk.filePath() != null) {
-                String[] parsedGs = parseGsFilePath(chunk.filePath());
-                if (parsedGs != null) {
-                    if (bucket == null) {
-                        bucket = parsedGs[0];
-                    }
-                    if (objectId == null) {
-                        objectId = parsedGs[1];
-                    }
+        String bucket = attrs.get(ATTR_SOURCE_BUCKET);
+        String objectId = attrs.get(ATTR_SOURCE_OBJECT_ID);
+        if ((bucket == null || objectId == null) && chunk.filePath() != null) {
+            String[] parsedGs = parseGsFilePath(chunk.filePath());
+            if (parsedGs != null) {
+                if (bucket == null) {
+                    bucket = parsedGs[0];
                 }
-            }
-            if (bucket != null && !bucket.isBlank() && objectId != null && !objectId.isBlank()) {
-                Optional<PipelineEvent> byBucketAndObject = eventRepositoryPort
-                        .findLatestGcsUploadByBucketAndObjectId(bucket, objectId);
-                if (byBucketAndObject != null) {
-                    upload = byBucketAndObject;
+                if (objectId == null) {
+                    objectId = parsedGs[1];
                 }
             }
         }
 
-        Optional<UploadInfo> uploadInfo = Optional.empty();
-        if (upload.isPresent()) {
-            var u = upload.get();
-            Long size = null;
-            String md5Hash = null;
-            JsonNode uploadJson = tryParseJson(u.payloadRaw());
-            if (uploadJson != null) {
-                JsonNode sizeNode = uploadJson.get("size");
-                if (sizeNode != null) {
-                    if (sizeNode.canConvertToLong()) {
-                        size = sizeNode.asLong();
-                    } else if (sizeNode.isTextual()) {
-                        try {
-                            size = Long.parseLong(sizeNode.asText().trim());
-                        } catch (NumberFormatException ignored) {
-                            // keep null
-                        }
-                    }
-                }
-                JsonNode md5 = uploadJson.get("md5Hash");
-                if (md5 != null && md5.isTextual()) {
-                    md5Hash = md5.asText();
-                }
-            }
-            String generation = u.attributes() != null ? u.attributes().get("objectGeneration") : null;
-            uploadInfo = Optional.of(new UploadInfo(
-                    u.id(),
-                    u.publishTime(),
-                    size,
-                    md5Hash,
-                    u.messageId(),
-                    generation));
-        }
+        Optional<UploadInfo> uploadInfo = lookupUploadInfo(attrs.get(ATTR_GCS_MESSAGE_ID), bucket, objectId);
 
         String correlationId = event.correlationId();
         Optional<PipelineRun> currentRun = (correlationId != null && !correlationId.isBlank())
@@ -331,6 +435,59 @@ public class IngestEventService implements IngestEventUseCase {
                 Optional.empty(),
                 Optional.of(chunk),
                 currentRun);
+    }
+
+    private Optional<UploadInfo> lookupUploadInfo(String gcsMessageId, String bucket, String objectId) {
+        Optional<PipelineEvent> upload = Optional.empty();
+        if (gcsMessageId != null && !gcsMessageId.isBlank()) {
+            Optional<PipelineEvent> byMsgId = eventRepositoryPort
+                    .findByStageAndMessageId(PipelineStage.GCS_UPLOAD, gcsMessageId);
+            if (byMsgId != null) {
+                upload = byMsgId;
+            }
+        }
+        if (upload.isEmpty()
+                && bucket != null && !bucket.isBlank()
+                && objectId != null && !objectId.isBlank()) {
+            Optional<PipelineEvent> byBucketAndObject = eventRepositoryPort
+                    .findLatestGcsUploadByBucketAndObjectId(bucket, objectId);
+            if (byBucketAndObject != null) {
+                upload = byBucketAndObject;
+            }
+        }
+        if (upload.isEmpty()) {
+            return Optional.empty();
+        }
+        var u = upload.get();
+        Long size = null;
+        String md5Hash = null;
+        JsonNode uploadJson = tryParseJson(u.payloadRaw());
+        if (uploadJson != null) {
+            JsonNode sizeNode = uploadJson.get("size");
+            if (sizeNode != null) {
+                if (sizeNode.canConvertToLong()) {
+                    size = sizeNode.asLong();
+                } else if (sizeNode.isTextual()) {
+                    try {
+                        size = Long.parseLong(sizeNode.asText().trim());
+                    } catch (NumberFormatException ignored) {
+                        // keep null
+                    }
+                }
+            }
+            JsonNode md5 = uploadJson.get("md5Hash");
+            if (md5 != null && md5.isTextual()) {
+                md5Hash = md5.asText();
+            }
+        }
+        String generation = u.attributes() != null ? u.attributes().get("objectGeneration") : null;
+        return Optional.of(new UploadInfo(
+                u.id(),
+                u.publishTime(),
+                size,
+                md5Hash,
+                u.messageId(),
+                generation));
     }
 
     private String[] parseGsFilePath(String filePath) {
@@ -372,6 +529,190 @@ public class IngestEventService implements IngestEventUseCase {
                 endLine,
                 filePath,
                 event.messageId());
+    }
+
+    // -- Parser Telemetry ---------------------------------------------------------------
+
+    void applyParserTelemetry(PipelineEvent event) {
+        String correlationId = event.correlationId();
+        synchronized (lockForCorrelation(correlationId)) {
+            Optional<PipelineRun> currentRun = (correlationId != null && !correlationId.isBlank())
+                    ? runRepositoryPort.findById(correlationId)
+                    : Optional.empty();
+            ParserTelemetryInput input = parseParserTelemetryInput(event);
+            PipelineProjectionContext context = PipelineProjectionContext.forParserTelemetry(input, currentRun);
+            PipelineProjectionResult result = projection.project(event, context);
+            switch (result) {
+                case NoOpResult n -> log.warn(
+                        "parser-telemetry event skipped: {}. messageId={}",
+                        n.reason(), event.messageId());
+                case ParserTelemetryResult pt -> {
+                    runRepositoryPort.updateFromParserTelemetry(pt);
+                    eventPublisher.runUpdated(pt.correlationId());
+                }
+                default -> throw new IllegalStateException(
+                        "Unexpected projection result for PARSER_TELEMETRY: " + result);
+            }
+        }
+    }
+
+    private ParserTelemetryInput parseParserTelemetryInput(PipelineEvent event) {
+        JsonNode payload = tryParseJson(event.payloadRaw());
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        String entity = textOrNull(payload.get("entity"));
+        Integer chunkIndex = intOrNull(payload.get("chunkIndex"));
+        Integer totalChunkCount = intOrNull(payload.get("totalChunkCount"));
+
+        JsonNode telNode = payload.get("telemetry");
+        if (telNode == null || !telNode.isObject()) {
+            telNode = payload.get("metrics");
+        }
+        JsonNode countsSource = (telNode != null && telNode.isObject()) ? telNode : payload;
+
+        int expectedChunkRecords = intOrZero(countsSource.get("expectedChunkRecords"));
+        int recordsRead = intOrZero(countsSource.get("recordsRead"));
+        int recordsValidFormat = intOrZero(countsSource.get("recordsValidFormat"));
+        int recordsInvalidFormat = intOrZero(countsSource.get("recordsInvalidFormat"));
+        int recordsFilteredOut = intOrZero(countsSource.get("recordsFilteredOut"));
+
+        JsonNode errorsNode = payload.get("errorsSample");
+        if ((errorsNode == null || !errorsNode.isArray()) && telNode != null && telNode.isObject()) {
+            errorsNode = telNode.get("errorsSample");
+        }
+        List<PipelineRun.ErrorSample> errorsSample = new ArrayList<>();
+        if (errorsNode != null && errorsNode.isArray()) {
+            for (JsonNode err : errorsNode) {
+                if (err == null || !err.isObject()) {
+                    continue;
+                }
+                Integer errChunkIdx = intOrNull(err.get("chunkIndex"));
+                Integer line = intOrNull(err.get("line"));
+                if (line == null) {
+                    line = intOrNull(err.get("lineNumber"));
+                }
+                String recordKey = firstNonNullText(err, "recordKey", "sku", "key", "rawPreview", "rawExcerpt");
+                String errorCode = firstNonNullText(err, "errorCode", "reasonCode", "code");
+                String message = firstNonNullText(err, "message", "reasonMessage", "errorMessage", "rawExcerpt", "rawPreview");
+                errorsSample.add(new PipelineRun.ErrorSample(
+                        errChunkIdx != null ? errChunkIdx : chunkIndex,
+                        line,
+                        recordKey,
+                        errorCode,
+                        message));
+            }
+        }
+
+        if (recordsInvalidFormat == 0 && !errorsSample.isEmpty()) {
+            recordsInvalidFormat = errorsSample.size();
+        }
+        if (recordsRead == 0 && (recordsValidFormat + recordsInvalidFormat + recordsFilteredOut) > 0) {
+            recordsRead = recordsValidFormat + recordsInvalidFormat + recordsFilteredOut;
+        }
+
+        return new ParserTelemetryInput(
+                entity,
+                chunkIndex,
+                totalChunkCount,
+                expectedChunkRecords,
+                recordsRead,
+                recordsValidFormat,
+                recordsInvalidFormat,
+                recordsFilteredOut,
+                List.copyOf(errorsSample));
+    }
+
+    // -- Worker Persistence -------------------------------------------------------------
+
+    void applyWorkerPersistence(PipelineEvent event) {
+        String correlationId = event.correlationId();
+        synchronized (lockForCorrelation(correlationId)) {
+            Optional<PipelineRun> currentRun = (correlationId != null && !correlationId.isBlank())
+                    ? runRepositoryPort.findById(correlationId)
+                    : Optional.empty();
+            WorkerPersistenceInput input = parseWorkerPersistenceInput(event);
+            PipelineProjectionContext context = PipelineProjectionContext.forWorkerPersistence(input, currentRun);
+            PipelineProjectionResult result = projection.project(event, context);
+            switch (result) {
+                case NoOpResult n -> log.warn(
+                        "worker-persistence event skipped: {}. messageId={}",
+                        n.reason(), event.messageId());
+                case WorkerPersistenceResult wp -> {
+                    runRepositoryPort.updateFromWorkerPersistence(wp);
+                    eventPublisher.runUpdated(wp.correlationId());
+                }
+                default -> throw new IllegalStateException(
+                        "Unexpected projection result for WORKER_PERSISTENCE: " + result);
+            }
+        }
+    }
+
+    private WorkerPersistenceInput parseWorkerPersistenceInput(PipelineEvent event) {
+        JsonNode payload = tryParseJson(event.payloadRaw());
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        String entity = textOrNull(payload.get("entity"));
+        Integer chunkIndex = intOrNull(payload.get("chunkIndex"));
+        Integer totalChunkCount = intOrNull(payload.get("totalChunkCount"));
+
+        JsonNode stateNode = payload.get("statePersistence");
+        String stateCollection = null;
+        int recordsEvaluated = 0;
+        int recordsInserted = 0;
+        int recordsUpdated = 0;
+        int recordsUnchanged = 0;
+        int recordsDbError = 0;
+        if (stateNode != null && stateNode.isObject()) {
+            stateCollection = textOrNull(stateNode.get("collection"));
+            recordsEvaluated = intOrZero(stateNode.get("recordsEvaluated"));
+            recordsInserted = intOrZero(stateNode.get("recordsInserted"));
+            recordsUpdated = intOrZero(stateNode.get("recordsUpdated"));
+            recordsUnchanged = intOrZero(stateNode.get("recordsUnchanged"));
+            recordsDbError = intOrZero(stateNode.get("recordsDbError"));
+        }
+
+        JsonNode batchNode = payload.get("batchPersistence");
+        String batchesCollection = null;
+        int recordsToEmit = 0;
+        int batchesSaved = 0;
+        List<PipelineRun.PersistedBatch> batches = new ArrayList<>();
+        if (batchNode != null && batchNode.isObject()) {
+            batchesCollection = textOrNull(batchNode.get("collection"));
+            recordsToEmit = intOrZero(batchNode.get("recordsToEmit"));
+            batchesSaved = intOrZero(batchNode.get("batchesSaved"));
+            JsonNode batchesArr = batchNode.get("batches");
+            if (batchesArr != null && batchesArr.isArray()) {
+                for (JsonNode b : batchesArr) {
+                    if (b == null || !b.isObject()) {
+                        continue;
+                    }
+                    Integer bChunkIdx = intOrNull(b.get("chunkIndex"));
+                    batches.add(new PipelineRun.PersistedBatch(
+                            bChunkIdx != null ? bChunkIdx : chunkIndex,
+                            intOrNull(b.get("batchSeq")),
+                            textOrNull(b.get("batchKey")),
+                            textOrNull(b.get("fileName")),
+                            intOrNull(b.get("recordCount"))));
+                }
+            }
+        }
+
+        return new WorkerPersistenceInput(
+                entity,
+                chunkIndex,
+                totalChunkCount,
+                stateCollection,
+                batchesCollection,
+                recordsEvaluated,
+                recordsInserted,
+                recordsUpdated,
+                recordsUnchanged,
+                recordsDbError,
+                recordsToEmit,
+                batchesSaved,
+                List.copyOf(batches));
     }
 
     // -- Parser output (worker-messaging-request) ---------------------------------------
@@ -457,16 +798,13 @@ public class IngestEventService implements IngestEventUseCase {
     private void executeMessagingResponse(MessagingResponseResult r) {
         boolean wasAdded = itemRepositoryPort.appendResponseIfAbsent(r);
 
-        // Readback for status decision (projection owns the decision, service orchestrates).
         PipelineItem itemPostPush = findItemForEvent(r.correlationId(), r.fileName()).orElse(null);
         if (itemPostPush != null) {
             PipelineItemStatus nextStatus = projection.nextItemStatusAfterResponse(
-                    itemPostPush, r.response().acceptedCount());
+                    itemPostPush, r.response().acceptedCount(), r.callAccepted());
             itemRepositoryPort.updateStatus(r.correlationId(), r.fileName(), nextStatus);
         }
 
-        // Guard: only broadcast + apply conditional effects when the push actually
-        // mutated state. Prevents double-broadcast on Pub/Sub re-delivery.
         if (!wasAdded) {
             return;
         }
@@ -493,12 +831,15 @@ public class IngestEventService implements IngestEventUseCase {
     }
 
     private PipelineProjectionContext buildMessagingResponseContext(PipelineEvent event) {
-        int acceptedCount = extractAcceptedCount(event.payloadRaw());
+        JsonNode node = tryParseJson(event.payloadRaw());
+        int acceptedCount = extractAcceptedCountFromNode(node);
+        boolean failed = isFailedAck(node);
+        boolean callAccepted = !failed && (isSuccessfulAck(node) || acceptedCount > 0);
         return new PipelineProjectionContext(
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
-                Optional.of(new ResponseAck(acceptedCount)),
+                Optional.of(new ResponseAck(acceptedCount, callAccepted)),
                 Optional.empty());
     }
 
@@ -680,6 +1021,70 @@ public class IngestEventService implements IngestEventUseCase {
         return 0;
     }
 
+    private boolean isFailedAck(JsonNode node) {
+        Integer code = statusCode(node);
+        if (code != null && code >= 400) {
+            return true;
+        }
+        String status = statusText(node);
+        if (status == null) {
+            return false;
+        }
+        String upper = status.toUpperCase(java.util.Locale.ROOT);
+        return upper.contains("ERROR") || upper.contains("FAIL") || upper.equals("REJECTED");
+    }
+
+    private boolean isSuccessfulAck(JsonNode node) {
+        if (node == null || isFailedAck(node)) {
+            return false;
+        }
+        Integer code = statusCode(node);
+        if (code != null && code >= 200 && code < 300) {
+            return true;
+        }
+        String status = statusText(node);
+        if (status == null) {
+            return false;
+        }
+        String upper = status.toUpperCase(java.util.Locale.ROOT);
+        return upper.equals("OK") || upper.equals("SUCCESS") || upper.equals("ACCEPTED");
+    }
+
+    private Integer statusCode(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        JsonNode code = node.get("statusCode");
+        if (code == null || code.isNull()) {
+            code = node.get("httpStatus");
+        }
+        if (code == null || code.isNull()) {
+            return null;
+        }
+        if (code.isNumber()) {
+            return code.asInt();
+        }
+        if (code.isTextual()) {
+            try {
+                return Integer.parseInt(code.asText().trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String statusText(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        JsonNode status = node.get("status");
+        if (status != null && status.isTextual() && !status.asText().isBlank()) {
+            return status.asText().trim();
+        }
+        return null;
+    }
+
     private JsonNode tryParseJson(String raw) {
         if (raw == null || raw.isBlank() || raw.startsWith("0x")) {
             return null;
@@ -693,5 +1098,47 @@ public class IngestEventService implements IngestEventUseCase {
 
     private Integer intOrNull(JsonNode node) {
         return node != null && node.canConvertToInt() ? node.asInt() : null;
+    }
+
+    private int intOrZero(JsonNode node) {
+        Integer v = intOrNull(node);
+        return v == null ? 0 : v;
+    }
+
+    private String textOrNull(JsonNode node) {
+        if (node != null && node.isTextual()) {
+            String t = node.asText();
+            return (t != null && !t.isBlank()) ? t : null;
+        }
+        return null;
+    }
+
+    private String firstNonNullText(JsonNode obj, String... fieldNames) {
+        if (obj == null || !obj.isObject()) {
+            return null;
+        }
+        for (String name : fieldNames) {
+            String val = textOrNull(obj.get(name));
+            if (val != null) {
+                return val;
+            }
+        }
+        return null;
+    }
+
+    private Boolean boolOrNull(JsonNode node) {
+        return node != null && node.isBoolean() ? node.asBoolean() : null;
+    }
+
+    private Instant instantOrNull(JsonNode node) {
+        String text = textOrNull(node);
+        if (text == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(text);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }

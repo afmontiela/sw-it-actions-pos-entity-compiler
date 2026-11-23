@@ -73,6 +73,9 @@ monitor:
       gcs-upload:
         subscription-id: ${GCS_UPLOAD_SUBSCRIPTION_ID}
         handler: gcsUploadEventHandler
+      orchestrator-control:
+        subscription-id: ${ORCHESTRATOR_CONTROL_SUBSCRIPTION_ID}
+        handler: orchestratorControlEventHandler
       orchestrator-exrates:
         subscription-id: ${ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID}
         handler: exratesOrchestratorEventHandler
@@ -82,6 +85,12 @@ monitor:
       orchestrator-prices-dlq:
         subscription-id: ${ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID}
         handler: pricesOrchestratorDlqEventHandler
+      worker-parser-telemetry:
+        subscription-id: ${WORKER_PARSER_TELEMETRY_SUBSCRIPTION_ID}
+        handler: workerParserTelemetryEventHandler
+      worker-persistence:
+        subscription-id: ${WORKER_PERSISTENCE_SUBSCRIPTION_ID}
+        handler: workerPersistenceEventHandler
       worker-messaging-request:
         subscription-id: ${WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID}
         handler: workerMessagingRequestEventHandler

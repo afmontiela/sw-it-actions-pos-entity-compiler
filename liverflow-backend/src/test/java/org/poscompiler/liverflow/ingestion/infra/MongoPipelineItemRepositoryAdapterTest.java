@@ -280,7 +280,8 @@ class MongoPipelineItemRepositoryAdapterTest {
                 "cid-r",
                 Instant.parse("2026-10-16T12:00:01Z"),
                 new PipelineProjectionResult.MessagingResponseResult.IfResponseAdded(
-                        1, 1, true, Instant.parse("2026-10-16T12:00:01Z")));
+                        1, 1, true, Instant.parse("2026-10-16T12:00:01Z")),
+                true);
     }
 
     // Silence unused-import warning (List is used indirectly via mapper internals/tests).

@@ -82,6 +82,15 @@ export function RunsDashboard() {
       key: "counters",
       header: "Progreso",
       cell: (r) => {
+        if (r.status === "CONTROL_MISMATCH") {
+          const phys = r.control?.physicalRecords ?? 0;
+          const exp = r.control?.expectedRecords ?? "?";
+          return (
+            <span className="font-mono text-xs font-semibold text-status-danger">
+              {phys} / {exp} (descuadre)
+            </span>
+          );
+        }
         const c = r.counters;
         if (!c) return <span className="text-foreground-subtle">—</span>;
         const parsed = c.parsed ?? 0;

@@ -84,6 +84,18 @@ describe("prettyPrintForStage", () => {
     );
   });
 
+  it("rutea ORCHESTRATOR_CONTROL, PARSER_TELEMETRY y WORKER_PERSISTENCE a JSON", () => {
+    expect(prettyPrintForStage('{"ok":true}', "ORCHESTRATOR_CONTROL")).toContain(
+      '"ok": true',
+    );
+    expect(prettyPrintForStage('{"ok":true}', "PARSER_TELEMETRY")).toContain(
+      '"ok": true',
+    );
+    expect(prettyPrintForStage('{"ok":true}', "WORKER_PERSISTENCE")).toContain(
+      '"ok": true',
+    );
+  });
+
   it("rutea WORKER_MESSAGING_REQUEST a XML", () => {
     expect(prettyPrintForStage("<a><b>1</b></a>", "WORKER_MESSAGING_REQUEST")).toContain(
       "  <b>1</b>",

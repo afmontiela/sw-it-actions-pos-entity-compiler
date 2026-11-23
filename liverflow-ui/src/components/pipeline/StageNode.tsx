@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "reactflow";
 import { motion } from "framer-motion";
 import { clsx } from "clsx";
+import { HoverTip, HelpMark } from "./HoverTip";
 import type { StageMetrics } from "@/utils/computeStageStatus";
 import { formatRelative } from "@/utils/formatTimestamp";
 
@@ -24,6 +25,8 @@ export interface StageNodeData {
    * en progreso indefinidamente y el badge explica por qué.
    */
   blockedBy?: string[];
+  /** Qué hace esta caja, en lenguaje de operación. */
+  hint?: string;
 }
 
 /**
@@ -98,6 +101,7 @@ export function StageNode({ data }: NodeProps<StageNodeData>) {
     : stateStyles[metrics.state];
 
   return (
+    <HoverTip text={data.hint}>
     <motion.div
       animate={showPulse ? { scale: [1, 1.02, 1] } : { scale: 1 }}
       transition={{
@@ -162,8 +166,11 @@ export function StageNode({ data }: NodeProps<StageNodeData>) {
           <div className="text-[10px] uppercase tracking-widest text-foreground-subtle font-semibold">
             {data.sub ?? "stage"}
           </div>
-          <div className="text-sm font-bold text-foreground leading-tight mt-0.5">
-            {data.label}
+          <div className="mt-0.5 flex items-start gap-2">
+            <div className="text-sm font-bold text-foreground leading-tight">
+              {data.label}
+            </div>
+            {data.hint && <HelpMark />}
           </div>
         </div>
       </div>
@@ -201,6 +208,7 @@ export function StageNode({ data }: NodeProps<StageNodeData>) {
         />
       )}
     </motion.div>
+    </HoverTip>
   );
 }
 

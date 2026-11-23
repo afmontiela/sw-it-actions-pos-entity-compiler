@@ -9,7 +9,10 @@ import com.google.cloud.pubsub.v1.Subscriber;
 import com.google.cloud.spring.pubsub.core.publisher.PubSubPublisherTemplate;
 import com.google.cloud.spring.pubsub.core.subscriber.PubSubSubscriberTemplate;
 import org.junit.jupiter.api.Test;
+import org.poscompiler.liverflow.ingestion.inbound.orchestrator.OrchestratorControlEventHandler;
 import org.poscompiler.liverflow.ingestion.inbound.orchestrator.PricesOrchestratorDlqEventHandler;
+import org.poscompiler.liverflow.ingestion.inbound.worker.persistence.WorkerPersistenceEventHandler;
+import org.poscompiler.liverflow.ingestion.inbound.worker.telemetry.WorkerParserTelemetryEventHandler;
 import org.poscompiler.liverflow.query.rest.GlobalExceptionHandler;
 import org.poscompiler.liverflow.query.rest.PipelineCorsConfig;
 import org.poscompiler.liverflow.query.rest.PipelineEventsController;
@@ -36,10 +39,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
         properties = {
                 "GCP_PROJECT_ID=test-project",
                 "GCS_UPLOAD_SUBSCRIPTION_ID=test-subscription",
+                "ORCHESTRATOR_CONTROL_SUBSCRIPTION_ID=test-orchestrator-control",
                 "ORCHESTRATOR_EXRATES_SUBSCRIPTION_ID=test-orchestrator-exrates",
                 "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orchestrator-prices",
                 "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=test-orchestrator-prices-dlq",
                 "ORCHESTRATOR_PRICES_TOPIC_ID=test-orchestrator-prices-topic",
+                "WORKER_PARSER_TELEMETRY_SUBSCRIPTION_ID=test-worker-parser-telemetry",
+                "WORKER_PERSISTENCE_SUBSCRIPTION_ID=test-worker-persistence",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-worker-messaging-request",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-worker-messaging-response",
                 "MONGODB_URI=mongodb://localhost:27017/test",
@@ -69,6 +75,9 @@ class LiverFlowApplicationTests {
         assertNotNull(context.getBean(PipelineItemsController.class));
         assertNotNull(context.getBean(PipelineEventsController.class));
         assertNotNull(context.getBean(PricesOrchestratorDlqEventHandler.class));
+        assertNotNull(context.getBean(OrchestratorControlEventHandler.class));
+        assertNotNull(context.getBean(WorkerParserTelemetryEventHandler.class));
+        assertNotNull(context.getBean(WorkerPersistenceEventHandler.class));
         assertNotNull(context.getBean(PubSubDlqTopicPublisherAdapter.class));
     }
 

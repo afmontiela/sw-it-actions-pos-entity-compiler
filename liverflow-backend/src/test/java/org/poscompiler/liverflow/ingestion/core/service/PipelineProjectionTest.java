@@ -18,12 +18,18 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 import org.poscompiler.liverflow.shared.core.model.PipelineStage;
 import org.poscompiler.liverflow.shared.core.model.ResponseAck;
 import org.poscompiler.liverflow.shared.core.model.UploadInfo;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.OrchestratorControlInput;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.ParserTelemetryInput;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionContext.WorkerPersistenceInput;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.DlqResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.GcsUploadResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.MessagingResponseResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.NoOpResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.OrchestratorControlResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.OrchestratorResult;
 import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.ParserOutputResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.ParserTelemetryResult;
+import org.poscompiler.liverflow.ingestion.core.service.PipelineProjectionResult.WorkerPersistenceResult;
 
 /**
  * Pure-function tests of the {@link PipelineProjection} rules. No Spring context, no
@@ -648,6 +654,227 @@ class PipelineProjectionTest {
                 .contains(PipelineRunStatus.IN_PROGRESS);
     }
 
+    // -- projectOrchestratorControl -----------------------------------------------------
+
+    @Test
+    void orchestratorControlDispatchedSetsControlAndExpectedItems() {
+        PipelineEvent event = coreEvent("hex-ctrl-1", "msg-ctrl-1",
+                PipelineStage.ORCHESTRATOR_CONTROL, "cid-ctrl-1", null);
+        OrchestratorControlInput input = new OrchestratorControlInput(
+                "prices", 3,
+                "gs://bkt/prices/SAP_PRICES.dat",
+                "SAP_GCS_FILE",
+                "gs://bkt/prices/SAP_PRICES.dat",
+                "bkt", "prices/SAP_PRICES.dat",
+                null,
+                new PipelineRun.Control("[1000]", 1000, 1000, true, 0, "DISPATCHED", 3, null));
+
+        PipelineProjectionContext ctx = PipelineProjectionContext.forOrchestratorControl(
+                Optional.empty(), input, Optional.empty());
+
+        OrchestratorControlResult r = (OrchestratorControlResult) projection.project(event, ctx);
+
+        assertThat(r.correlationId()).isEqualTo("cid-ctrl-1");
+        assertThat(r.entity()).isEqualTo("prices");
+        assertThat(r.expectedItemsSet()).isEqualTo(1000);
+        assertThat(r.nextStatus()).isEqualTo(PipelineRunStatus.DISPATCHED);
+        assertThat(r.control().headerRaw()).isEqualTo("[1000]");
+        assertThat(r.control().totalChunkCount()).isEqualTo(3);
+        assertThat(r.control().eventId()).isEqualTo("hex-ctrl-1");
+        assertThat(r.source().type()).isEqualTo("SAP_GCS_FILE");
+        assertThat(r.source().bucket()).isEqualTo("bkt");
+        assertThat(r.source().objectId()).isEqualTo("prices/SAP_PRICES.dat");
+    }
+
+    @Test
+    void orchestratorControlAbortedMismatchTransitionsToControlMismatch() {
+        PipelineEvent event = coreEvent("hex-ctrl-abort", "msg-ctrl-abort",
+                PipelineStage.ORCHESTRATOR_CONTROL, "cid-ctrl-abort", null);
+        OrchestratorControlInput input = new OrchestratorControlInput(
+                "prices", 0,
+                "gs://bkt/prices/SAP_PRICES_BAD.dat",
+                "SAP_GCS_FILE",
+                "gs://bkt/prices/SAP_PRICES_BAD.dat",
+                "bkt", "prices/SAP_PRICES_BAD.dat",
+                null,
+                new PipelineRun.Control("[1000]", 1000, 995, false, -5, "ABORTED_CONTROL_MISMATCH", 0, null));
+
+        PipelineProjectionContext ctx = PipelineProjectionContext.forOrchestratorControl(
+                Optional.empty(), input, Optional.empty());
+
+        OrchestratorControlResult r = (OrchestratorControlResult) projection.project(event, ctx);
+
+        assertThat(r.nextStatus()).isEqualTo(PipelineRunStatus.CONTROL_MISMATCH);
+        assertThat(r.expectedItemsSet()).isEqualTo(995);
+        assertThat(r.control().matches()).isFalse();
+        assertThat(r.control().discrepancy()).isEqualTo(-5);
+        assertThat(r.control().totalChunkCount()).isEqualTo(0);
+    }
+
+    @Test
+    void orchestratorControlWithBigQuerySourcePopulatesPolymorphicSource() {
+        PipelineEvent event = coreEvent("hex-ctrl-bq", "msg-ctrl-bq",
+                PipelineStage.ORCHESTRATOR_CONTROL, "cid-ctrl-bq", null);
+        PipelineRun.BigQuerySource bq = new PipelineRun.BigQuerySource(
+                "crp-dev-proj", "pos_ds", "vw_employees_delta", "job-123", NOW, "delta");
+        OrchestratorControlInput input = new OrchestratorControlInput(
+                "employee", 2, null,
+                "BIGQUERY_VIEW",
+                "bq://crp-dev-proj.pos_ds.vw_employees_delta",
+                null, null, bq,
+                new PipelineRun.Control(null, 850, 850, true, 0, "DISPATCHED", 2, null));
+
+        OrchestratorControlResult r = (OrchestratorControlResult) projection.project(
+                event, PipelineProjectionContext.forOrchestratorControl(Optional.empty(), input, Optional.empty()));
+
+        assertThat(r.source().type()).isEqualTo("BIGQUERY_VIEW");
+        assertThat(r.source().uri()).isEqualTo("bq://crp-dev-proj.pos_ds.vw_employees_delta");
+        assertThat(r.source().bigQuery()).isEqualTo(bq);
+        assertThat(r.expectedItemsSet()).isEqualTo(850);
+    }
+
+    @Test
+    void orchestratorAfterControlDoesNotDoubleIncrementExpectedItems() {
+        PipelineEvent event = coreEvent("hex-orch-after-ctrl", "msg-orch-c0",
+                PipelineStage.ORCHESTRATOR, "cid-no-dup", null,
+                Map.of("x-source-object-id", "prices/SAP_PRICES.dat"));
+        PipelineRun.Chunk chunk0 = new PipelineRun.Chunk(0, 3, 2, 351, "gs://bkt/prices/SAP_PRICES.dat", "msg-orch-c0");
+        PipelineRun existingWithControl = new PipelineRun(
+                "cid-no-dup", "prices", null,
+                new PipelineRun.Control("[1000]", 1000, 1000, true, 0, "DISPATCHED", 3, "hex-ctrl"),
+                null, null,
+                List.of(),
+                new PipelineRun.Counters(1000, 0, 0, 0, 0),
+                PipelineRunStatus.DISPATCHED, NOW, NOW, NOW, null);
+
+        PipelineProjectionContext ctx = new PipelineProjectionContext(
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.of(chunk0), Optional.of(existingWithControl));
+
+        OrchestratorResult o = (OrchestratorResult) projection.project(event, ctx);
+
+        assertThat(o.expectedItemsInc()).isEqualTo(0);
+        assertThat(o.chunk()).isSameAs(chunk0);
+    }
+
+    // -- projectParserTelemetry ---------------------------------------------------------
+
+    @Test
+    void parserTelemetryAccumulatesAcrossChunksAndDeduplicatesChunkIndex() {
+        PipelineEvent event0 = coreEvent("hex-tel-0", "msg-tel-0",
+                PipelineStage.PARSER_TELEMETRY, "cid-tel", null);
+        ParserTelemetryInput input0 = new ParserTelemetryInput(
+                "prices", 0, 2, 500, 500, 498, 2, 0,
+                List.of(new PipelineRun.ErrorSample(0, 45, "sku=1", "INVALID_DECIMAL", "ABC")));
+
+        ParserTelemetryResult r0 = (ParserTelemetryResult) projection.project(
+                event0, PipelineProjectionContext.forParserTelemetry(input0, Optional.empty()));
+
+        assertThat(r0.nextStatus()).isEqualTo(PipelineRunStatus.IN_PROGRESS);
+        assertThat(r0.parserTelemetry().recordsRead()).isEqualTo(500);
+        assertThat(r0.parserTelemetry().recordsValidFormat()).isEqualTo(498);
+        assertThat(r0.parserTelemetry().recordsInvalidFormat()).isEqualTo(2);
+        assertThat(r0.parserTelemetry().completedChunks()).isEqualTo(1);
+        assertThat(r0.parserTelemetry().processedChunkIndices()).containsExactly(0);
+        assertThat(r0.parserTelemetry().errorsSample()).hasSize(1);
+        assertThat(r0.parserTelemetry().eventIds()).containsExactly("hex-tel-0");
+
+        PipelineRun afterChunk0 = new PipelineRun(
+                "cid-tel", "prices", null,
+                null, r0.parserTelemetry(), null,
+                List.of(),
+                new PipelineRun.Counters(1000, 0, 0, 0, 0),
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+
+        // Duplicate chunk 0 is ignored
+        PipelineProjectionResult dup = projection.project(
+                event0, PipelineProjectionContext.forParserTelemetry(input0, Optional.of(afterChunk0)));
+        assertThat(dup).isInstanceOf(NoOpResult.class);
+
+        // Chunk 1 accumulates
+        PipelineEvent event1 = coreEvent("hex-tel-1", "msg-tel-1",
+                PipelineStage.PARSER_TELEMETRY, "cid-tel", null);
+        ParserTelemetryInput input1 = new ParserTelemetryInput(
+                "prices", 1, 2, 500, 500, 500, 0, 0, List.of());
+
+        ParserTelemetryResult r1 = (ParserTelemetryResult) projection.project(
+                event1, PipelineProjectionContext.forParserTelemetry(input1, Optional.of(afterChunk0)));
+
+        assertThat(r1.parserTelemetry().recordsRead()).isEqualTo(1000);
+        assertThat(r1.parserTelemetry().recordsValidFormat()).isEqualTo(998);
+        assertThat(r1.parserTelemetry().recordsInvalidFormat()).isEqualTo(2);
+        assertThat(r1.parserTelemetry().completedChunks()).isEqualTo(2);
+        assertThat(r1.parserTelemetry().processedChunkIndices()).containsExactly(0, 1);
+        assertThat(r1.parserTelemetry().eventIds()).containsExactly("hex-tel-0", "hex-tel-1");
+    }
+
+    // -- projectWorkerPersistence -------------------------------------------------------
+
+    @Test
+    void workerPersistenceWithZeroBatchesSavedCompletesRunImmediatelyWhenAllChunksDone() {
+        PipelineEvent event = coreEvent("hex-wp-0", "msg-wp-0",
+                PipelineStage.WORKER_PERSISTENCE, "cid-wp-noop", null);
+        WorkerPersistenceInput input = new WorkerPersistenceInput(
+                "prices", 0, 1, "prices", "priceBatches",
+                500, 0, 0, 500, 0, 0, 0, List.of());
+
+        WorkerPersistenceResult r = (WorkerPersistenceResult) projection.project(
+                event, PipelineProjectionContext.forWorkerPersistence(input, Optional.empty()));
+
+        assertThat(r.nextStatus()).isEqualTo(PipelineRunStatus.COMPLETED);
+        assertThat(r.workerPersistence().recordsUnchanged()).isEqualTo(500);
+        assertThat(r.workerPersistence().batchesSaved()).isEqualTo(0);
+        assertThat(r.workerPersistence().completedChunks()).isEqualTo(1);
+    }
+
+    @Test
+    void workerPersistenceWithZeroBatchesAndInvalidFormatTransitionsToPartial() {
+        PipelineEvent event = coreEvent("hex-wp-err", "msg-wp-err",
+                PipelineStage.WORKER_PERSISTENCE, "cid-wp-err", null);
+        PipelineRun existingWithInvalidFormat = new PipelineRun(
+                "cid-wp-err", "prices", null,
+                null,
+                new PipelineRun.ParserTelemetry(500, 500, 498, 2, 0, 1, List.of(0), List.of(), List.of("hex-tel")),
+                null,
+                List.of(),
+                new PipelineRun.Counters(500, 0, 0, 0, 0),
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+        WorkerPersistenceInput input = new WorkerPersistenceInput(
+                "prices", 0, 1, "prices", "priceBatches",
+                498, 0, 0, 498, 0, 0, 0, List.of());
+
+        WorkerPersistenceResult r = (WorkerPersistenceResult) projection.project(
+                event, PipelineProjectionContext.forWorkerPersistence(input, Optional.of(existingWithInvalidFormat)));
+
+        assertThat(r.nextStatus()).isEqualTo(PipelineRunStatus.PARTIAL);
+    }
+
+    @Test
+    void workerPersistenceWithBatchesSavedStaysInProgressUntilMessagingResponsesArrive() {
+        PipelineEvent event = coreEvent("hex-wp-batches", "msg-wp-batches",
+                PipelineStage.WORKER_PERSISTENCE, "cid-wp-batches", null);
+        WorkerPersistenceInput input = new WorkerPersistenceInput(
+                "prices", 0, 1, "prices", "priceBatches",
+                500, 100, 50, 350, 0, 150, 2,
+                List.of(new PipelineRun.PersistedBatch(0, 0, "b-0", "price-batch-0-0.xml", 100)));
+
+        WorkerPersistenceResult r = (WorkerPersistenceResult) projection.project(
+                event, PipelineProjectionContext.forWorkerPersistence(input, Optional.empty()));
+
+        assertThat(r.nextStatus()).isEqualTo(PipelineRunStatus.IN_PROGRESS);
+        assertThat(r.workerPersistence().batchesSaved()).isEqualTo(2);
+
+        // Once 2 responses arrive, reconcileRunStatus transitions to COMPLETED
+        PipelineRun afterResponses = new PipelineRun(
+                "cid-wp-batches", "prices", null,
+                null, null, r.workerPersistence(),
+                List.of(),
+                new PipelineRun.Counters(500, 2, 2, 150, 0),
+                PipelineRunStatus.IN_PROGRESS, NOW, NOW, NOW, null);
+        assertThat(projection.reconcileRunStatus(afterResponses))
+                .contains(PipelineRunStatus.COMPLETED);
+    }
+
     // -- helpers ------------------------------------------------------------------------
 
     private static PipelineEvent coreEvent(String id, String messageId, PipelineStage stage,
@@ -675,7 +902,10 @@ class PipelineProjectionTest {
     private static String listenerFor(PipelineStage stage) {
         return switch (stage) {
             case GCS_UPLOAD -> "gcs-upload";
+            case ORCHESTRATOR_CONTROL -> "orchestrator-control";
             case ORCHESTRATOR -> "orchestrator-exrates";
+            case PARSER_TELEMETRY -> "worker-parser-telemetry";
+            case WORKER_PERSISTENCE -> "worker-persistence";
             case WORKER_MESSAGING_REQUEST -> "worker-messaging-request";
             case WORKER_MESSAGING_RESPONSE -> "worker-messaging-response";
             case DLQ -> "orchestrator-prices-dlq";

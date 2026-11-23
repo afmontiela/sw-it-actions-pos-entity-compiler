@@ -218,6 +218,83 @@ class IngestEventServiceBroadcastTest {
         verify(eventPublisher, never()).runUpdated(any());
     }
 
+    // -- applyOrchestratorControl / applyParserTelemetry / applyWorkerPersistence -------
+
+    @Test
+    void orchestratorControlInsertExtractsJsonPayloadAndBroadcastsRunCreated() {
+        Instant publishTime = Instant.parse("2026-10-15T14:52:00Z");
+        when(eventPort.append(any())).thenAnswer(inv -> {
+            PipelineEvent e = inv.getArgument(0);
+            return new PipelineEvent(
+                    new ObjectId().toHexString(),
+                    e.listener(), e.stage(), e.messageId(),
+                    e.correlationId(), e.fileName(), e.moduleName(),
+                    e.attributes(), e.payloadRaw(), e.publishTime(), e.receivedAt());
+        });
+        when(runPort.upsertFromOrchestratorControl(any())).thenReturn(true);
+
+        String json = "{\"correlationId\":\"cid-ctrl-1\",\"entity\":\"prices\",\"totalChunkCount\":2,"
+                + "\"source\":{\"type\":\"SAP_GCS_FILE\",\"uri\":\"gs://bkt/prices/p.dat\",\"bucket\":\"bkt\",\"objectId\":\"prices/p.dat\"},"
+                + "\"control\":{\"headerRaw\":\"[1000]\",\"expectedRecords\":1000,\"physicalRecords\":995,\"matches\":false,\"discrepancy\":-5,\"status\":\"ABORTED_CONTROL_MISMATCH\"}}";
+        IncomingMessage msg = new IncomingMessage(
+                "ctrl-msg-1", publishTime, json.getBytes(StandardCharsets.UTF_8), Map.of());
+
+        service.ingest(msg, "orchestrator-control", PipelineStage.ORCHESTRATOR_CONTROL);
+
+        verify(runPort).upsertFromOrchestratorControl(any());
+        verify(eventPublisher).runCreated("cid-ctrl-1");
+    }
+
+    @Test
+    void parserTelemetryUpdatesRunAndBroadcastsRunUpdated() {
+        Instant publishTime = Instant.parse("2026-10-15T14:52:05Z");
+        when(eventPort.append(any())).thenAnswer(inv -> {
+            PipelineEvent e = inv.getArgument(0);
+            return new PipelineEvent(
+                    new ObjectId().toHexString(),
+                    e.listener(), e.stage(), e.messageId(),
+                    e.correlationId(), e.fileName(), e.moduleName(),
+                    e.attributes(), e.payloadRaw(), e.publishTime(), e.receivedAt());
+        });
+        when(runPort.findById("cid-tel-1")).thenReturn(Optional.empty());
+
+        String json = "{\"correlationId\":\"cid-tel-1\",\"entity\":\"prices\",\"chunkIndex\":0,\"totalChunkCount\":1,"
+                + "\"telemetry\":{\"expectedChunkRecords\":500,\"recordsRead\":500,\"recordsValidFormat\":499,\"recordsInvalidFormat\":1,\"recordsFilteredOut\":0},"
+                + "\"errorsSample\":[{\"lineNumber\":12,\"errorCode\":\"INVALID_DECIMAL\",\"rawExcerpt\":\"X\"}]}";
+        IncomingMessage msg = new IncomingMessage(
+                "tel-msg-1", publishTime, json.getBytes(StandardCharsets.UTF_8), Map.of());
+
+        service.ingest(msg, "worker-parser-telemetry", PipelineStage.PARSER_TELEMETRY);
+
+        verify(runPort).updateFromParserTelemetry(any());
+        verify(eventPublisher).runUpdated("cid-tel-1");
+    }
+
+    @Test
+    void workerPersistenceUpdatesRunAndBroadcastsRunUpdated() {
+        Instant publishTime = Instant.parse("2026-10-15T14:52:10Z");
+        when(eventPort.append(any())).thenAnswer(inv -> {
+            PipelineEvent e = inv.getArgument(0);
+            return new PipelineEvent(
+                    new ObjectId().toHexString(),
+                    e.listener(), e.stage(), e.messageId(),
+                    e.correlationId(), e.fileName(), e.moduleName(),
+                    e.attributes(), e.payloadRaw(), e.publishTime(), e.receivedAt());
+        });
+        when(runPort.findById("cid-wp-1")).thenReturn(Optional.empty());
+
+        String json = "{\"correlationId\":\"cid-wp-1\",\"entity\":\"prices\",\"chunkIndex\":0,\"totalChunkCount\":1,"
+                + "\"statePersistence\":{\"collection\":\"prices\",\"recordsEvaluated\":500,\"recordsInserted\":0,\"recordsUpdated\":0,\"recordsUnchanged\":500,\"recordsDbError\":0},"
+                + "\"batchPersistence\":{\"collection\":\"priceBatches\",\"recordsToEmit\":0,\"batchesSaved\":0,\"batches\":[]}}";
+        IncomingMessage msg = new IncomingMessage(
+                "wp-msg-1", publishTime, json.getBytes(StandardCharsets.UTF_8), Map.of());
+
+        service.ingest(msg, "worker-persistence", PipelineStage.WORKER_PERSISTENCE);
+
+        verify(runPort).updateFromWorkerPersistence(any());
+        verify(eventPublisher).runUpdated("cid-wp-1");
+    }
+
     // -- helpers ------------------------------------------------------------------------
 
     private static PipelineEvent event(String messageId, PipelineStage stage,
@@ -289,7 +366,10 @@ class IngestEventServiceBroadcastTest {
     private static String listenerFor(PipelineStage stage) {
         return switch (stage) {
             case GCS_UPLOAD -> "gcs-upload";
+            case ORCHESTRATOR_CONTROL -> "orchestrator-control";
             case ORCHESTRATOR -> "orchestrator-exrates";
+            case PARSER_TELEMETRY -> "worker-parser-telemetry";
+            case WORKER_PERSISTENCE -> "worker-persistence";
             case WORKER_MESSAGING_REQUEST -> "worker-messaging-request";
             case WORKER_MESSAGING_RESPONSE -> "worker-messaging-response";
             case DLQ -> "orchestrator-prices-dlq";

@@ -17,5 +17,6 @@ public enum PipelineRunStatus {
     IN_PROGRESS,
     COMPLETED,
     PARTIAL,
-    STALLED
+    STALLED,
+    CONTROL_MISMATCH
 }

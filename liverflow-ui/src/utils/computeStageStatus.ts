@@ -13,11 +13,17 @@ export interface StageMetrics {
   progressLabel?: string;
   /** Opcional: timestamp representativo. */
   timestamp?: string | null;
+  /** Opcional: override dinámico de título/subtítulo/icono para el nodo. */
+  label?: string;
+  sub?: string;
+  icon?: string;
 }
 
 export interface PipelineStageStatuses {
   gcs: StageMetrics;
   orchestrator: StageMetrics;
+  parserTelemetry: StageMetrics;
+  workerPersistence: StageMetrics;
   parser: StageMetrics; // worker-messaging-request = output del parser
   response: StageMetrics; // worker-messaging-response
 }
@@ -33,6 +39,21 @@ export function isBatchEntity(entity?: string | null): boolean {
   return normalized === "prices" || normalized === "productprice";
 }
 
+export function getTotalExpectedChunks(run: PipelineRunResponse): number {
+  if (run.control?.totalChunkCount && run.control.totalChunkCount > 0) {
+    return run.control.totalChunkCount;
+  }
+  const chunks = run.chunks ?? [];
+  const maxDeclared = chunks.reduce(
+    (max, ch) => Math.max(max, ch.totalChunkCount ?? 0),
+    0,
+  );
+  if (maxDeclared > 0) {
+    return maxDeclared;
+  }
+  return chunks.length > 0 ? chunks.length : 1;
+}
+
 function allExpectedChunksReceived(run: PipelineRunResponse): boolean {
   const chunks = run.chunks ?? [];
   if (chunks.length === 0) return false;
@@ -44,20 +65,8 @@ function allExpectedChunksReceived(run: PipelineRunResponse): boolean {
 }
 
 /**
- * Deriva el status visual de cada una de las 4 stages del pipeline a partir
+ * Deriva el status visual de cada una de las 6 stages del pipeline a partir
  * del documento `PipelineRun` del backend. Función pura — testeable sin DOM.
- *
- * Reglas resumidas:
- *   - `gcs`           completed si existe `source.gcsMessageId`.
- *   - `orchestrator`  completed si `dispatchedAt` presente; error si run `STALLED` sin dispatchedAt.
- *   - `parser`        para entidades 1-a-1: completed si `counters.parsed >= counters.expectedItems > 0`;
- *                     para entidades por batch (`prices` / `productPrice`): completed si el run está `COMPLETED`
- *                     o si `parsed > 0` y todos los chunks esperados llegaron / recibieron respuesta;
- *                     active si sigue procesando; error si `STALLED` o `PARTIAL`.
- *   - `response`      completed si `counters.responded >= counters.parsed > 0`;
- *                     active si `0 < responded < parsed`;
- *                     error si run `STALLED`/`PARTIAL` con `responded < parsed`;
- *                     pending caso contrario.
  */
 export function computeStageStatus(
   run: PipelineRunResponse,
@@ -75,17 +84,53 @@ export function computeStageStatus(
   const batchMode = isBatchEntity(run.entity);
   const isNoChangesCompleted =
     run.status === "COMPLETED" && parsed === 0 && responded === 0;
+  const totalExpectedChunks = getTotalExpectedChunks(run);
 
-  // --- GCS ---
-  const gcs: StageMetrics = {
-    state: run.source?.gcsMessageId ? "completed" : "pending",
-    timestamp: run.uploadedAt,
-  };
+  const isBigQuerySource = run.source?.type === "BIGQUERY_VIEW";
+  const isControlAborted =
+    run.status === "CONTROL_MISMATCH" ||
+    run.control?.matches === false ||
+    (run.control?.status != null && run.control.status.startsWith("ABORTED"));
 
-  // --- Orchestrator ---
+  // --- 1. Origen (GCS Upload / BigQuery View) ---
+  const gcs: StageMetrics = isBigQuerySource
+    ? {
+        state: "completed",
+        label: "BigQuery View",
+        sub: "bigquery",
+        icon: "🔍",
+        progressLabel: run.source?.bigQuery?.viewName ?? undefined,
+        timestamp:
+          run.source?.bigQuery?.queryTimestamp ??
+          run.uploadedAt ??
+          run.dispatchedAt,
+      }
+    : {
+        state: run.source?.gcsMessageId ? "completed" : "pending",
+        label: "GCS Upload",
+        sub: "storage",
+        icon: "📦",
+        timestamp: run.uploadedAt,
+      };
+
+  // --- 2. Orchestrator & Control ---
   let orchestratorState: StageState;
-  if (run.dispatchedAt) {
+  let orchestratorProgressLabel: string | undefined;
+
+  if (isControlAborted) {
+    orchestratorState = "error";
+    if (run.control?.status === "ABORTED_INVALID_HEADER") {
+      orchestratorProgressLabel = `cabecera inválida (${run.control.headerRaw ?? "sin [n]"})`;
+    } else if (run.control?.expectedRecords != null) {
+      orchestratorProgressLabel = `${run.control.physicalRecords ?? 0} / ${run.control.expectedRecords} (descuadre ${run.control.discrepancy ?? 0})`;
+    } else {
+      orchestratorProgressLabel = "cifra control inválida";
+    }
+  } else if (run.dispatchedAt || run.control?.status === "DISPATCHED") {
     orchestratorState = "completed";
+    if (run.control?.expectedRecords != null) {
+      orchestratorProgressLabel = `Control OK · ${run.control.physicalRecords ?? run.control.expectedRecords} regs`;
+    }
   } else if (run.status === "STALLED") {
     orchestratorState = "error";
   } else if (gcs.state === "completed") {
@@ -93,14 +138,191 @@ export function computeStageStatus(
   } else {
     orchestratorState = "pending";
   }
+
   const orchestrator: StageMetrics = {
     state: orchestratorState,
-    timestamp: run.dispatchedAt,
+    progressLabel: orchestratorProgressLabel,
+    timestamp: run.dispatchedAt ?? run.lastEventAt,
   };
 
-  // --- Parser (worker-messaging-request) ---
+  if (isControlAborted) {
+    const skippedStage: StageMetrics = {
+      state: "skipped",
+      progressLabel: "abortado por control",
+      timestamp: run.completedAt ?? run.lastEventAt,
+    };
+    return {
+      gcs,
+      orchestrator,
+      parserTelemetry: skippedStage,
+      workerPersistence: skippedStage,
+      parser: skippedStage,
+      response: skippedStage,
+    };
+  }
+
+  // --- 3. Parser Telemetry ---
+  let parserTelemetryState: StageState;
+  let parserTelemetryLabel: string | undefined;
+  const pt = run.parserTelemetry;
+  const ptValid = pt?.recordsValidFormat ?? 0;
+  const ptInvalid =
+    pt != null
+      ? Math.max(pt.recordsInvalidFormat ?? 0, pt.errorsSample?.length ?? 0)
+      : 0;
+  const ptFiltered = pt?.recordsFilteredOut ?? 0;
+  const ptCompletedChunks = pt?.completedChunks ?? 0;
+  const allPtChunksDone =
+    pt != null &&
+    totalExpectedChunks > 0 &&
+    ptCompletedChunks >= totalExpectedChunks;
+  const ptAllInvalid =
+    pt != null &&
+    ptValid === 0 &&
+    ptInvalid > 0 &&
+    parsed === 0 &&
+    (run.workerPersistence == null ||
+      (run.workerPersistence.batchesSaved ?? 0) === 0);
+
+  if (pt != null) {
+    if (
+      ptAllInvalid ||
+      ((run.status === "STALLED" || run.status === "PARTIAL") &&
+        !allPtChunksDone)
+    ) {
+      parserTelemetryState = "error";
+    } else if (
+      allPtChunksDone ||
+      run.status === "COMPLETED" ||
+      run.status === "PARTIAL"
+    ) {
+      parserTelemetryState = "completed";
+    } else if (
+      ptCompletedChunks > 0 ||
+      (pt.recordsRead ?? 0) > 0 ||
+      orchestrator.state === "completed"
+    ) {
+      parserTelemetryState = "active";
+    } else {
+      parserTelemetryState = "pending";
+    }
+
+    const parts = [`${ptValid} válidos`];
+    if (ptInvalid > 0) {
+      const isSampleCapped =
+        (pt.recordsInvalidFormat ?? 0) === 0 &&
+        (pt.errorsSample?.length ?? 0) >= 50;
+      parts.push(`${isSampleCapped ? "≥" : ""}${ptInvalid} inválidos`);
+    }
+    if (ptFiltered > 0) parts.push(`${ptFiltered} filtrados`);
+    if (
+      totalExpectedChunks > 1 &&
+      ptCompletedChunks > 0 &&
+      ptCompletedChunks < totalExpectedChunks
+    ) {
+      parts.push(`${ptCompletedChunks}/${totalExpectedChunks} chunks`);
+    }
+    parserTelemetryLabel = parts.join(" · ");
+  } else {
+    if (run.status === "COMPLETED" || parsed > 0 || isNoChangesCompleted) {
+      parserTelemetryState = "completed";
+    } else if (run.status === "STALLED" || run.status === "PARTIAL") {
+      parserTelemetryState = parsed > 0 ? "completed" : "pending";
+    } else if (orchestrator.state === "completed") {
+      parserTelemetryState = "active";
+    } else {
+      parserTelemetryState = "pending";
+    }
+  }
+
+  const parserTelemetry: StageMetrics = {
+    state: parserTelemetryState,
+    progressLabel: parserTelemetryLabel,
+    timestamp: run.lastEventAt,
+  };
+
+  // --- 4. Worker Persistence ---
+  let workerPersistenceState: StageState;
+  let workerPersistenceLabel: string | undefined;
+  const wp = run.workerPersistence;
+  const wpCompletedChunks = wp?.completedChunks ?? 0;
+  const allWpChunksDone =
+    wp != null &&
+    totalExpectedChunks > 0 &&
+    wpCompletedChunks >= totalExpectedChunks;
+  const wpZeroBatchesDone =
+    wp != null && allWpChunksDone && (wp.batchesSaved ?? 0) === 0;
+
+  if (wp != null) {
+    const inserted = wp.recordsInserted ?? 0;
+    const updated = wp.recordsUpdated ?? 0;
+    const unchanged = wp.recordsUnchanged ?? 0;
+    const dbError = wp.recordsDbError ?? 0;
+    const batchesSaved = wp.batchesSaved ?? 0;
+
+    if (
+      dbError > 0 &&
+      (run.status === "STALLED" || run.status === "PARTIAL")
+    ) {
+      workerPersistenceState = "error";
+    } else if (
+      allWpChunksDone ||
+      run.status === "COMPLETED" ||
+      run.status === "PARTIAL"
+    ) {
+      workerPersistenceState = "completed";
+    } else if (
+      wpCompletedChunks > 0 ||
+      (wp.recordsEvaluated ?? 0) > 0 ||
+      parserTelemetry.state === "completed"
+    ) {
+      workerPersistenceState = "active";
+    } else {
+      workerPersistenceState = "pending";
+    }
+
+    if (
+      batchesSaved === 0 &&
+      unchanged > 0 &&
+      inserted === 0 &&
+      updated === 0
+    ) {
+      workerPersistenceLabel = `0 lotes · ${unchanged} sin cambios`;
+    } else {
+      workerPersistenceLabel = `${batchesSaved} ${batchesSaved === 1 ? "lote" : "lotes"} · ${inserted} nuevos · ${updated} act · ${unchanged} sin cambios`;
+    }
+  } else if (ptAllInvalid) {
+    workerPersistenceState = "skipped";
+    workerPersistenceLabel = "sin registros válidos";
+  } else {
+    if (isNoChangesCompleted) {
+      workerPersistenceState = "completed";
+      workerPersistenceLabel =
+        expected > 0
+          ? `0 lotes · ${expected} sin cambios`
+          : "0 lotes (sin cambios)";
+    } else if (run.status === "COMPLETED" || parsed > 0) {
+      workerPersistenceState = "completed";
+    } else if (parserTelemetry.state === "completed") {
+      workerPersistenceState = "active";
+    } else {
+      workerPersistenceState = "pending";
+    }
+  }
+
+  const workerPersistence: StageMetrics = {
+    state: workerPersistenceState,
+    progressLabel: workerPersistenceLabel,
+    timestamp: run.lastEventAt,
+  };
+
+  // --- 5. Parser (worker-messaging-request) ---
   let parserState: StageState;
-  if (batchMode) {
+  if (ptAllInvalid) {
+    parserState = "skipped";
+  } else if (wpZeroBatchesDone) {
+    parserState = "skipped";
+  } else if (batchMode) {
     if (
       run.status === "COMPLETED" ||
       (parsed > 0 && (allExpectedChunksReceived(run) || responded >= parsed))
@@ -110,7 +332,7 @@ export function computeStageStatus(
       parserState = parsed > 0 ? "error" : "pending";
     } else if (run.status === "PARTIAL") {
       parserState = parsed > 0 ? "completed" : "error";
-    } else if (parsed > 0 || orchestrator.state === "completed") {
+    } else if (parsed > 0 || workerPersistence.state === "completed") {
       parserState = "active";
     } else {
       parserState = "pending";
@@ -121,16 +343,16 @@ export function computeStageStatus(
     parserState = parsed > 0 ? "error" : "pending";
   } else if (run.status === "PARTIAL") {
     parserState = "error";
-  } else if (parsed > 0) {
-    parserState = "active";
-  } else if (orchestrator.state === "completed") {
+  } else if (parsed > 0 || workerPersistence.state === "completed") {
     parserState = "active";
   } else {
     parserState = "pending";
   }
 
   let parserProgressLabel: string | undefined;
-  if (isNoChangesCompleted) {
+  if (ptAllInvalid) {
+    parserProgressLabel = "0 lotes (formato inválido)";
+  } else if (wpZeroBatchesDone || isNoChangesCompleted) {
     parserProgressLabel =
       expected > 0
         ? `0 lotes · ${expected} líneas (sin cambios)`
@@ -158,9 +380,9 @@ export function computeStageStatus(
     timestamp: run.lastEventAt,
   };
 
-  // --- Response (worker-messaging-response) ---
+  // --- 6. Response (worker-messaging-response) ---
   let responseState: StageState;
-  if (isNoChangesCompleted) {
+  if (ptAllInvalid || wpZeroBatchesDone || isNoChangesCompleted) {
     responseState = "skipped";
   } else if (
     run.status === "COMPLETED" ||
@@ -183,7 +405,9 @@ export function computeStageStatus(
   }
 
   let responseProgressLabel: string | undefined;
-  if (isNoChangesCompleted) {
+  if (ptAllInvalid) {
+    responseProgressLabel = "sin envío (formato inválido)";
+  } else if (wpZeroBatchesDone || isNoChangesCompleted) {
     responseProgressLabel = "sin envío (duplicados)";
   } else if (parsed > 0) {
     responseProgressLabel =
@@ -198,5 +422,12 @@ export function computeStageStatus(
     timestamp: run.completedAt ?? run.lastEventAt,
   };
 
-  return { gcs, orchestrator, parser, response };
+  return {
+    gcs,
+    orchestrator,
+    parserTelemetry,
+    workerPersistence,
+    parser,
+    response,
+  };
 }

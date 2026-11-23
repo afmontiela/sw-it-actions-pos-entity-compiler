@@ -20,32 +20,11 @@ export function prettyPrintJson(raw: string | null | undefined): string {
   }
 }
 
-/**
- * Pretty-printer de XML sin dependencias externas (no browser DOM, no librerías
- * grandes). Tokeniza por `<...>` y aplica indent de 2 espacios según el nivel.
- *
- * Soporta:
- *   - Declaración `<?xml ...?>` como primer token (no cuenta como open).
- *   - Elementos self-closing `<tag />` (no cambian depth).
- *   - Elementos con texto inline `<tag>value</tag>` (no se parten).
- *   - CDATA `<![CDATA[...]]>` (se preserva literalmente).
- *   - Comentarios `<!-- ... -->` (se preservan literalmente).
- *
- * NO soporta:
- *   - Validación de well-formedness (de-propósito; nunca lanza).
- *   - Namespaces complejos o DTDs embebidos.
- *
- * Para XML malformado o muy raro, devuelve el input verbatim en vez de romper
- * la pantalla.
- */
 export function prettyPrintXml(raw: string | null | undefined): string {
   if (!raw) return "";
-  // Heurística: si empieza con "0x" y sigue hex puro, es el hex-fallback del
-  // backend (payload no-UTF-8). No es XML — devolver verbatim.
   if (/^0x[0-9a-fA-F]+$/.test(raw.trim())) return raw;
 
   try {
-    // Normaliza el input: quita espacios entre tags para re-indentar limpio.
     const compact = raw
       .replace(/>\s+</g, "><")
       .replace(/\r?\n|\r/g, "")
@@ -57,7 +36,6 @@ export function prettyPrintXml(raw: string | null | undefined): string {
     let i = 0;
     while (i < compact.length) {
       if (compact[i] === "<") {
-        // CDATA literal
         if (compact.startsWith("<![CDATA[", i)) {
           const end = compact.indexOf("]]>", i);
           if (end === -1) return raw;
@@ -65,7 +43,6 @@ export function prettyPrintXml(raw: string | null | undefined): string {
           i = end + 3;
           continue;
         }
-        // Comment literal
         if (compact.startsWith("<!--", i)) {
           const end = compact.indexOf("-->", i);
           if (end === -1) return raw;
@@ -78,8 +55,6 @@ export function prettyPrintXml(raw: string | null | undefined): string {
         tokens.push(compact.slice(i, end + 1));
         i = end + 1;
       } else {
-        // Texto entre tags (no debería existir después del replace de arriba,
-        // salvo que sea content directo).
         const end = compact.indexOf("<", i);
         if (end === -1) {
           tokens.push(compact.slice(i));
@@ -104,9 +79,13 @@ export function prettyPrintXml(raw: string | null | undefined): string {
       const isSelfClosing = t.startsWith("<") && t.endsWith("/>");
       const isClosing = t.startsWith("</");
       const isOpening =
-        t.startsWith("<") && !isDecl && !isComment && !isCdata && !isSelfClosing && !isClosing;
+        t.startsWith("<") &&
+        !isDecl &&
+        !isComment &&
+        !isCdata &&
+        !isSelfClosing &&
+        !isClosing;
 
-      // Caso "open + text + close" en 3 tokens contiguos → una sola línea.
       if (
         isOpening &&
         j + 2 < tokens.length &&
@@ -131,8 +110,8 @@ export function prettyPrintXml(raw: string | null | undefined): string {
 
 /**
  * Pretty-print por stage. Convención:
- *   - `GCS_UPLOAD`, `ORCHESTRATOR`, `DLQ`, `WORKER_MESSAGING_RESPONSE` → JSON (Pub/Sub
- *     notification payload, comando del orchestrator o respuesta del API, siempre JSON).
+ *   - `GCS_UPLOAD`, `ORCHESTRATOR_CONTROL`, `ORCHESTRATOR`, `DLQ`, `PARSER_TELEMETRY`,
+ *     `WORKER_PERSISTENCE`, `WORKER_MESSAGING_RESPONSE` → JSON.
  *   - `WORKER_MESSAGING_REQUEST` → XML (el worker-parser publica XML).
  *   - Cualquier otro stage o `null` → verbatim.
  */
@@ -144,8 +123,11 @@ export function prettyPrintForStage(
   if (!stage) return raw;
   switch (stage) {
     case "GCS_UPLOAD":
+    case "ORCHESTRATOR_CONTROL":
     case "ORCHESTRATOR":
     case "DLQ":
+    case "PARSER_TELEMETRY":
+    case "WORKER_PERSISTENCE":
     case "WORKER_MESSAGING_RESPONSE":
       return prettyPrintJson(raw);
     case "WORKER_MESSAGING_REQUEST":
@@ -162,8 +144,11 @@ export function prettyPrintForStage(
 export function fileExtensionForStage(stage: string | null | undefined): string {
   switch (stage) {
     case "GCS_UPLOAD":
+    case "ORCHESTRATOR_CONTROL":
     case "ORCHESTRATOR":
     case "DLQ":
+    case "PARSER_TELEMETRY":
+    case "WORKER_PERSISTENCE":
     case "WORKER_MESSAGING_RESPONSE":
       return "json";
     case "WORKER_MESSAGING_REQUEST":
@@ -179,8 +164,11 @@ export function fileExtensionForStage(stage: string | null | undefined): string 
 export function mimeTypeForStage(stage: string | null | undefined): string {
   switch (stage) {
     case "GCS_UPLOAD":
+    case "ORCHESTRATOR_CONTROL":
     case "ORCHESTRATOR":
     case "DLQ":
+    case "PARSER_TELEMETRY":
+    case "WORKER_PERSISTENCE":
     case "WORKER_MESSAGING_RESPONSE":
       return "application/json";
     case "WORKER_MESSAGING_REQUEST":

@@ -13,15 +13,7 @@ import org.poscompiler.liverflow.shared.core.model.PipelineRun;
 import org.poscompiler.liverflow.shared.core.model.PipelineRunStatus;
 
 /**
- * Pure JUnit 5 unit tests for {@link PipelineRunDocumentMapper}. Covers:
- * <ul>
- *   <li>Round-trip equality via the record's structural equals, for each of the 6
- *       {@link PipelineRunStatus} values.</li>
- *   <li>Null handling at the top-level and at nested record level.</li>
- *   <li>{@code Source.uploadEventId} and {@code Source.orchestratorEventId}: hex ↔
- *       {@code ObjectId} with both populated, one {@code null}, and both {@code null}.</li>
- *   <li>Empty vs. populated {@code chunks} and {@code counters}.</li>
- * </ul>
+ * Pure JUnit 5 unit tests for {@link PipelineRunDocumentMapper}.
  */
 class PipelineRunDocumentMapperTest {
 
@@ -58,6 +50,11 @@ class PipelineRunDocumentMapperTest {
     }
 
     @Test
+    void roundTripStatusControlMismatch() {
+        assertRoundTripForStatus(PipelineRunStatus.CONTROL_MISMATCH);
+    }
+
+    @Test
     void nullCoreMapsToNullDocument() {
         assertNull(mapper.toDocument(null));
     }
@@ -71,21 +68,24 @@ class PipelineRunDocumentMapperTest {
     void nullableNestedFieldsAreRoundTripped() {
         PipelineRun original = new PipelineRun(
                 "cid-minimal",
-                null,                           // entity null
-                null,                           // source null
-                null,                           // chunks null → List.of()
-                null,                           // counters null
+                null,
+                null,
+                null,
+                null,
                 PipelineRunStatus.UPLOADED,
                 Instant.parse("2026-10-16T12:00:00Z"),
-                null,                           // dispatchedAt null
+                null,
                 Instant.parse("2026-10-16T12:00:00Z"),
-                null);                          // completedAt null
+                null);
 
         PipelineRun roundTripped = mapper.toCore(mapper.toDocument(original));
 
         assertEquals(original, roundTripped);
         assertEquals(List.of(), roundTripped.chunks());
         assertNull(roundTripped.source());
+        assertNull(roundTripped.control());
+        assertNull(roundTripped.parserTelemetry());
+        assertNull(roundTripped.workerPersistence());
         assertNull(roundTripped.counters());
     }
 
@@ -102,6 +102,90 @@ class PipelineRunDocumentMapperTest {
         assertEquals(uploadHex, roundTripped.source().uploadEventId());
         assertEquals(orchestratorHex, roundTripped.source().orchestratorEventId());
         assertEquals(original, roundTripped);
+    }
+
+    @Test
+    void sourceWithBigQueryAndControlTelemetryPersistenceRoundTrips() {
+        String ctrlEventHex = new ObjectId().toHexString();
+        String telemetryEventHex = new ObjectId().toHexString();
+        String persistenceEventHex = new ObjectId().toHexString();
+
+        PipelineRun.BigQuerySource bq = new PipelineRun.BigQuerySource(
+                "liverpool-prod",
+                "mart_pos",
+                "vw_prices_delta",
+                "bquxjob_123",
+                Instant.parse("2026-11-05T17:00:00Z"),
+                "updated_at >= '2026-11-05'");
+        PipelineRun.Source source = new PipelineRun.Source(
+                "BIGQUERY_VIEW",
+                "bigquery://liverpool-prod/mart_pos/vw_prices_delta",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                bq,
+                null,
+                ctrlEventHex);
+        PipelineRun.Control control = new PipelineRun.Control(
+                "[1000]",
+                1000,
+                1000,
+                true,
+                0,
+                "DISPATCHED",
+                2,
+                ctrlEventHex);
+        PipelineRun.ParserTelemetry telemetry = new PipelineRun.ParserTelemetry(
+                500,
+                500,
+                498,
+                2,
+                0,
+                1,
+                List.of(0),
+                List.of(new PipelineRun.ErrorSample(0, 142, "SKU-1", "INVALID_PRICE_FORMAT", "Bad price")),
+                List.of(telemetryEventHex));
+        PipelineRun.WorkerPersistence persistence = new PipelineRun.WorkerPersistence(
+                "prices",
+                "priceBatches",
+                498,
+                50,
+                350,
+                98,
+                0,
+                400,
+                2,
+                1,
+                List.of(0),
+                List.of(new PipelineRun.PersistedBatch(0, 0, "cid:0:0", "price-batch-0-0.xml", 200)),
+                List.of(persistenceEventHex));
+
+        PipelineRun original = new PipelineRun(
+                "cid-full",
+                "prices",
+                source,
+                control,
+                telemetry,
+                persistence,
+                List.of(new PipelineRun.Chunk(0, 2, 2, 501, "gs://b/o", "m1")),
+                new PipelineRun.Counters(1000, 2, 2, 2, 0),
+                PipelineRunStatus.COMPLETED,
+                Instant.parse("2026-11-05T17:00:00Z"),
+                Instant.parse("2026-11-05T17:00:01Z"),
+                Instant.parse("2026-11-05T17:00:05Z"),
+                Instant.parse("2026-11-05T17:00:05Z"));
+
+        PipelineRun roundTripped = mapper.toCore(mapper.toDocument(original));
+
+        assertEquals(original, roundTripped);
+        assertEquals("BIGQUERY_VIEW", roundTripped.source().type());
+        assertEquals(bq, roundTripped.source().bigQuery());
+        assertEquals(control, roundTripped.control());
+        assertEquals(telemetry, roundTripped.parserTelemetry());
+        assertEquals(persistence, roundTripped.workerPersistence());
     }
 
     @Test
@@ -196,7 +280,9 @@ class PipelineRunDocumentMapperTest {
                 Instant.parse("2026-10-16T12:00:00Z"),
                 Instant.parse("2026-10-16T12:00:01Z"),
                 Instant.parse("2026-10-16T12:00:05Z"),
-                status == PipelineRunStatus.COMPLETED || status == PipelineRunStatus.PARTIAL
+                status == PipelineRunStatus.COMPLETED
+                        || status == PipelineRunStatus.PARTIAL
+                        || status == PipelineRunStatus.CONTROL_MISMATCH
                         ? Instant.parse("2026-10-16T12:00:10Z") : null);
     }
 

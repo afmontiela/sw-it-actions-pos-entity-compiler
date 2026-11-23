@@ -50,6 +50,9 @@ import org.springframework.context.annotation.Import;
                 "ORCHESTRATOR_PRICES_SUBSCRIPTION_ID=test-orch-prices",
                 "ORCHESTRATOR_PRICES_DLQ_SUBSCRIPTION_ID=test-orch-prices-dlq",
                 "ORCHESTRATOR_PRICES_TOPIC_ID=test-orch-prices-topic",
+                "ORCHESTRATOR_CONTROL_SUBSCRIPTION_ID=test-orch-control",
+                "WORKER_PARSER_TELEMETRY_SUBSCRIPTION_ID=test-worker-parser-telemetry",
+                "WORKER_PERSISTENCE_SUBSCRIPTION_ID=test-worker-persistence",
                 "WORKER_MESSAGING_REQUEST_SUBSCRIPTION_ID=test-wmr",
                 "WORKER_MESSAGING_RESPONSE_SUBSCRIPTION_ID=test-wmresp",
                 "MONGODB_URI=mongodb://localhost:27017/test",
@@ -177,6 +180,56 @@ class PipelineRunsControllerTest {
         String body = response.body();
         assertTrue(body.contains("\"uploadEventId\":null"), body);
         assertTrue(body.contains("\"orchestratorEventId\":null"), body);
+    }
+
+    @Test
+    void runDetailExposesControlParserTelemetryAndWorkerPersistenceFields() throws Exception {
+        String ctrlHex = "6523abcde012345678901234";
+        String telHex = "6523fedcba9876543210abcd";
+        String wpHex = "652311111111111111111111";
+        PipelineRun run = new PipelineRun(
+                "cid-ctrl-mismatch",
+                "prices",
+                new PipelineRun.Source(
+                        "SAP_GCS_FILE",
+                        "gs://bkt/prices/SAP_PRICES.dat",
+                        "bkt",
+                        "prices/SAP_PRICES.dat",
+                        "1",
+                        "gcs-1",
+                        2048L,
+                        "md5",
+                        null,
+                        null,
+                        ctrlHex),
+                new PipelineRun.Control("[1000]", 1000, 995, false, -5, "ABORTED_CONTROL_MISMATCH", 0, ctrlHex),
+                new PipelineRun.ParserTelemetry(500, 500, 498, 2, 0, 1, List.of(0),
+                        List.of(new PipelineRun.ErrorSample(0, 12, "sku=1", "INVALID_DECIMAL", "ABC")),
+                        List.of(telHex)),
+                new PipelineRun.WorkerPersistence("prices", "priceBatches", 498, 100, 50, 348, 0, 150, 2, 1,
+                        List.of(0),
+                        List.of(new PipelineRun.PersistedBatch(0, 0, "b-0", "price-batch-0-0.xml", 100)),
+                        List.of(wpHex)),
+                List.of(),
+                new PipelineRun.Counters(995, 0, 0, 0, 0),
+                PipelineRunStatus.CONTROL_MISMATCH,
+                Instant.parse("2026-10-13T10:00:00Z"),
+                Instant.parse("2026-10-13T10:00:01Z"),
+                Instant.parse("2026-10-13T10:00:01Z"),
+                Instant.parse("2026-10-13T10:00:01Z"));
+        when(useCase.findById("cid-ctrl-mismatch")).thenReturn(Optional.of(run));
+
+        HttpResponse<String> response = get(port, "/api/pipeline/runs/cid-ctrl-mismatch");
+
+        assertEquals(200, response.statusCode());
+        String body = response.body();
+        assertTrue(body.contains("\"status\":\"CONTROL_MISMATCH\""), body);
+        assertTrue(body.contains("\"type\":\"SAP_GCS_FILE\""), body);
+        assertTrue(body.contains("\"headerRaw\":\"[1000]\""), body);
+        assertTrue(body.contains("\"discrepancy\":-5"), body);
+        assertTrue(body.contains("\"recordsValidFormat\":498"), body);
+        assertTrue(body.contains("\"recordsUnchanged\":348"), body);
+        assertTrue(body.contains("\"batchesSaved\":2"), body);
     }
 
     @Test

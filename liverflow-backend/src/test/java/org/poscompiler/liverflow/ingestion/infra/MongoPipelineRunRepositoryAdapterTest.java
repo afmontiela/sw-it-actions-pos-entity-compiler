@@ -203,6 +203,62 @@ class MongoPipelineRunRepositoryAdapterTest {
         assertNotNull(addToSet.get("chunks"));
     }
 
+    @Test
+    void upsertFromOrchestratorControlSetsControlExpectedItemsAndCompletedAtOnMismatch() {
+        String eventHex = new ObjectId().toHexString();
+        Instant now = Instant.parse("2026-10-16T12:00:05Z");
+        var result = new PipelineProjectionResult.OrchestratorControlResult(
+                "cid-ctrl",
+                "prices",
+                new PipelineRun.Source("SAP_GCS_FILE", "gs://bkt/prices/p.dat", "bkt", "prices/p.dat",
+                        null, null, null, null, null, null, eventHex),
+                new PipelineRun.Control("[1000]", 1000, 995, false, -5, "ABORTED_CONTROL_MISMATCH", 0, eventHex),
+                now, now, now, 995, PipelineRunStatus.CONTROL_MISMATCH);
+
+        UpdateResult r = mock(UpdateResult.class);
+        when(r.getUpsertedId()).thenReturn(new BsonInt32(1));
+        when(mongoTemplate.upsert(any(Query.class), any(Update.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class)))
+                .thenReturn(r);
+
+        assertTrue(adapter.upsertFromOrchestratorControl(result));
+
+        ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).upsert(any(Query.class), updateCaptor.capture(),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class));
+
+        Document set = (Document) updateCaptor.getValue().getUpdateObject().get("$set");
+        assertEquals(995, set.get("counters.expectedItems"));
+        assertEquals(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.Status.CONTROL_MISMATCH,
+                set.get("status"));
+        assertEquals(now, set.get("completedAt"));
+        assertNotNull(set.get("control"));
+    }
+
+    @Test
+    void updateFromParserTelemetryAndWorkerPersistenceBuildExpectedUpdates() {
+        Instant now = Instant.parse("2026-10-16T12:00:10Z");
+        var telResult = new PipelineProjectionResult.ParserTelemetryResult(
+                "cid-tel",
+                "prices",
+                new PipelineRun.ParserTelemetry(500, 500, 498, 2, 0, 1, List.of(0), List.of(), List.of()),
+                now,
+                PipelineRunStatus.IN_PROGRESS);
+        adapter.updateFromParserTelemetry(telResult);
+
+        var wpResult = new PipelineProjectionResult.WorkerPersistenceResult(
+                "cid-tel",
+                "prices",
+                new PipelineRun.WorkerPersistence("prices", "priceBatches", 498, 0, 0, 498, 0, 0, 0, 1,
+                        List.of(0), List.of(), List.of()),
+                now,
+                PipelineRunStatus.COMPLETED);
+        adapter.updateFromWorkerPersistence(wpResult);
+
+        verify(mongoTemplate, org.mockito.Mockito.times(2)).upsert(any(Query.class), any(Update.class),
+                eq(org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class));
+    }
+
     // -- incrementCounter ------------------------------------------------------------
 
     @Test

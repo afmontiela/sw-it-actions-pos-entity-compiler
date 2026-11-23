@@ -20,7 +20,10 @@ package org.poscompiler.liverflow.shared.core.model;
  */
 public enum PipelineStage {
     GCS_UPLOAD,
+    ORCHESTRATOR_CONTROL,
     ORCHESTRATOR,
+    PARSER_TELEMETRY,
+    WORKER_PERSISTENCE,
     WORKER_MESSAGING_REQUEST,
     WORKER_MESSAGING_RESPONSE,
     DLQ

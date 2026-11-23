@@ -20,7 +20,7 @@ class QueryDomainSummaryServiceTest {
             "servicios-retail",
             "Servicios Retail",
             "Microservicios de entity-compiler",
-            List.of("exrates", "exchangerate", "user", "store", "commercialhierarchy", "letters"),
+            List.of("exrates", "exchangerate", "user", "store", "commercialhierarchy", "letters", "prices"),
             List.of("estate-manager"),
             true);
 
@@ -41,7 +41,8 @@ class QueryDomainSummaryServiceTest {
                 new EntityStatusCount("store", PipelineRunStatus.IN_PROGRESS, 3),
                 new EntityStatusCount("exchangerate", PipelineRunStatus.COMPLETED, 10),
                 new EntityStatusCount("letters", PipelineRunStatus.PARTIAL, 4),
-                new EntityStatusCount("commercialhierarchy", PipelineRunStatus.STALLED, 5)));
+                new EntityStatusCount("commercialhierarchy", PipelineRunStatus.STALLED, 5),
+                new EntityStatusCount("prices", PipelineRunStatus.CONTROL_MISMATCH, 2)));
 
         QueryDomainSummaryService service = new QueryDomainSummaryService(List.of(SERVICIOS_RETAIL), repo);
 
@@ -51,7 +52,7 @@ class QueryDomainSummaryServiceTest {
         DomainSummary retail = summaries.get(0);
         assertEquals("servicios-retail", retail.id());
         assertEquals("Servicios Retail", retail.name());
-        assertEquals(new DomainRunCounters(6, 10, 9, 25), retail.counters());
+        assertEquals(new DomainRunCounters(6, 10, 11, 27), retail.counters());
     }
 
     @Test

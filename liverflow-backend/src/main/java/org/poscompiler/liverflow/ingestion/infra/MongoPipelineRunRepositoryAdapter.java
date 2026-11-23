@@ -121,6 +121,40 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
     }
 
     @Override
+    public boolean upsertFromOrchestratorControl(PipelineProjectionResult.OrchestratorControlResult result) {
+        var docSource = mapper.toDocumentSource(result.source());
+        var docControl = mapper.toDocumentControl(result.control());
+
+        Query query = Query.query(Criteria.where("_id").is(result.correlationId()));
+        Update update = new Update()
+                .setOnInsert("_id", result.correlationId())
+                .setOnInsert("counters.parsed", 0)
+                .setOnInsert("counters.responded", 0)
+                .setOnInsert("counters.accepted", 0)
+                .setOnInsert("counters.dlq", 0)
+                .set("entity", result.entity())
+                .set("source", docSource)
+                .set("control", docControl)
+                .set("status", mapper.toDocumentStatus(result.nextStatus()))
+                .set("uploadedAt", result.uploadedAt())
+                .set("dispatchedAt", result.dispatchedAt())
+                .set("lastEventAt", result.lastEventAt());
+
+        if (result.expectedItemsSet() != null) {
+            update.set("counters.expectedItems", result.expectedItemsSet());
+        } else {
+            update.setOnInsert("counters.expectedItems", 0);
+        }
+        if (result.nextStatus() == PipelineRunStatus.CONTROL_MISMATCH) {
+            update.set("completedAt", result.lastEventAt());
+        }
+
+        UpdateResult updateResult = mongoTemplate.upsert(query, update,
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class);
+        return updateResult.getUpsertedId() != null;
+    }
+
+    @Override
     public boolean upsertFromOrchestrator(PipelineProjectionResult.OrchestratorResult result) {
         var docSource = mapper.toDocumentSource(result.source());
         // Projection always produces a non-null Chunk record (coreChunkFromPayload fills
@@ -149,6 +183,56 @@ public class MongoPipelineRunRepositoryAdapter implements PipelineRunRepositoryP
         UpdateResult updateResult = mongoTemplate.upsert(query, update,
                 org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class);
         return updateResult.getUpsertedId() != null;
+    }
+
+    @Override
+    public void updateFromParserTelemetry(PipelineProjectionResult.ParserTelemetryResult result) {
+        var docTelemetry = mapper.toDocumentParserTelemetry(result.parserTelemetry());
+        Query query = Query.query(Criteria.where("_id").is(result.correlationId()));
+        Update update = new Update()
+                .setOnInsert("_id", result.correlationId())
+                .setOnInsert("counters.expectedItems", 0)
+                .setOnInsert("counters.parsed", 0)
+                .setOnInsert("counters.responded", 0)
+                .setOnInsert("counters.accepted", 0)
+                .setOnInsert("counters.dlq", 0)
+                .set("parserTelemetry", docTelemetry)
+                .set("status", mapper.toDocumentStatus(result.nextStatus()))
+                .set("lastEventAt", result.lastEventAt());
+        if (result.entity() != null && !result.entity().isBlank()) {
+            update.set("entity", result.entity());
+        }
+        if (result.nextStatus() == PipelineRunStatus.COMPLETED
+                || result.nextStatus() == PipelineRunStatus.PARTIAL) {
+            update.set("completedAt", result.lastEventAt());
+        }
+        mongoTemplate.upsert(query, update,
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class);
+    }
+
+    @Override
+    public void updateFromWorkerPersistence(PipelineProjectionResult.WorkerPersistenceResult result) {
+        var docPersistence = mapper.toDocumentWorkerPersistence(result.workerPersistence());
+        Query query = Query.query(Criteria.where("_id").is(result.correlationId()));
+        Update update = new Update()
+                .setOnInsert("_id", result.correlationId())
+                .setOnInsert("counters.expectedItems", 0)
+                .setOnInsert("counters.parsed", 0)
+                .setOnInsert("counters.responded", 0)
+                .setOnInsert("counters.accepted", 0)
+                .setOnInsert("counters.dlq", 0)
+                .set("workerPersistence", docPersistence)
+                .set("status", mapper.toDocumentStatus(result.nextStatus()))
+                .set("lastEventAt", result.lastEventAt());
+        if (result.entity() != null && !result.entity().isBlank()) {
+            update.set("entity", result.entity());
+        }
+        if (result.nextStatus() == PipelineRunStatus.COMPLETED
+                || result.nextStatus() == PipelineRunStatus.PARTIAL) {
+            update.set("completedAt", result.lastEventAt());
+        }
+        mongoTemplate.upsert(query, update,
+                org.poscompiler.liverflow.shared.persistence.model.PipelineRun.class);
     }
 
     @Override

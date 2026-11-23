@@ -34,6 +34,9 @@ public final class PipelineRunMapper {
                 run.correlationId(),
                 run.entity(),
                 toSource(run.source()),
+                toControl(run.control()),
+                toParserTelemetry(run.parserTelemetry()),
+                toWorkerPersistence(run.workerPersistence()),
                 toChunks(run.chunks()),
                 toCounters(run.counters()),
                 run.status() == null ? null : run.status().name(),
@@ -48,14 +51,101 @@ public final class PipelineRunMapper {
             return null;
         }
         return new PipelineRunResponse.Source(
+                source.type(),
+                source.uri(),
                 source.bucket(),
                 source.objectId(),
                 source.generation(),
                 source.gcsMessageId(),
                 source.size(),
                 source.md5Hash(),
+                toBigQuerySource(source.bigQuery()),
                 source.uploadEventId(),
                 source.orchestratorEventId());
+    }
+
+    private static PipelineRunResponse.BigQuerySource toBigQuerySource(PipelineRun.BigQuerySource bq) {
+        if (bq == null) {
+            return null;
+        }
+        return new PipelineRunResponse.BigQuerySource(
+                bq.projectId(),
+                bq.dataset(),
+                bq.viewName(),
+                bq.jobId(),
+                bq.queryTimestamp(),
+                bq.filterCriteria());
+    }
+
+    private static PipelineRunResponse.Control toControl(PipelineRun.Control control) {
+        if (control == null) {
+            return null;
+        }
+        return new PipelineRunResponse.Control(
+                control.headerRaw(),
+                control.expectedRecords(),
+                control.physicalRecords(),
+                control.matches(),
+                control.discrepancy(),
+                control.status(),
+                control.totalChunkCount(),
+                control.eventId());
+    }
+
+    private static PipelineRunResponse.ParserTelemetry toParserTelemetry(PipelineRun.ParserTelemetry pt) {
+        if (pt == null) {
+            return null;
+        }
+        List<PipelineRunResponse.ErrorSample> errors = pt.errorsSample() == null
+                ? List.of()
+                : pt.errorsSample().stream()
+                        .map(e -> new PipelineRunResponse.ErrorSample(
+                                e.chunkIndex(),
+                                e.line(),
+                                e.recordKey(),
+                                e.errorCode(),
+                                e.message()))
+                        .toList();
+        return new PipelineRunResponse.ParserTelemetry(
+                pt.expectedChunkRecords(),
+                pt.recordsRead(),
+                pt.recordsValidFormat(),
+                pt.recordsInvalidFormat(),
+                pt.recordsFilteredOut(),
+                pt.completedChunks(),
+                pt.processedChunkIndices() == null ? List.of() : List.copyOf(pt.processedChunkIndices()),
+                errors,
+                pt.eventIds() == null ? List.of() : List.copyOf(pt.eventIds()));
+    }
+
+    private static PipelineRunResponse.WorkerPersistence toWorkerPersistence(PipelineRun.WorkerPersistence wp) {
+        if (wp == null) {
+            return null;
+        }
+        List<PipelineRunResponse.PersistedBatch> batches = wp.batches() == null
+                ? List.of()
+                : wp.batches().stream()
+                        .map(b -> new PipelineRunResponse.PersistedBatch(
+                                b.chunkIndex(),
+                                b.batchSeq(),
+                                b.batchKey(),
+                                b.fileName(),
+                                b.recordCount()))
+                        .toList();
+        return new PipelineRunResponse.WorkerPersistence(
+                wp.stateCollection(),
+                wp.batchesCollection(),
+                wp.recordsEvaluated(),
+                wp.recordsInserted(),
+                wp.recordsUpdated(),
+                wp.recordsUnchanged(),
+                wp.recordsDbError(),
+                wp.recordsToEmit(),
+                wp.batchesSaved(),
+                wp.completedChunks(),
+                wp.processedChunkIndices() == null ? List.of() : List.copyOf(wp.processedChunkIndices()),
+                batches,
+                wp.eventIds() == null ? List.of() : List.copyOf(wp.eventIds()));
     }
 
     private static List<PipelineRunResponse.Chunk> toChunks(List<PipelineRun.Chunk> chunks) {

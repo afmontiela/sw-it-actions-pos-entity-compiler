@@ -1,6 +1,8 @@
 import { Handle, Position, type NodeProps } from "reactflow";
 import { motion } from "framer-motion";
 import { clsx } from "clsx";
+import { HoverTip, HelpMark } from "./HoverTip";
+import { PIPELINE_HINTS } from "./pipelineHints";
 
 import type { ExternalEndpointStatus } from "@/features/externalHealth/externalHealthSlice";
 import { formatRelative } from "@/utils/formatTimestamp";
@@ -79,12 +81,13 @@ export function ExternalEndpointNode({
 
   // Construir el tooltip (title HTML nativo) con los detalles — útil cuando el nodo
   // se muestra en viewports chicos donde no cabe toda la info en el card.
-  const tooltipParts: string[] = [`${label}: ${status}`];
+  const tooltipParts: string[] = [PIPELINE_HINTS.estateManager, `${label}: ${status}`];
   if (changedAt) tooltipParts.push(`cambió a este estado hace ${formatRelative(changedAt)}`);
   if (lastCheckedAt) tooltipParts.push(`último probe hace ${formatRelative(lastCheckedAt)}`);
-  const tooltip = tooltipParts.join(" · ");
+  const tooltip = tooltipParts.join(" ");
 
   return (
+    <HoverTip text={tooltip}>
     <motion.div
       // Pulso de scale sólo cuando DOWN — llamada a la atención.
       animate={pulse ? { scale: [1, 1.03, 1] } : { scale: 1 }}
@@ -97,7 +100,6 @@ export function ExternalEndpointNode({
         "min-w-[220px] max-w-[240px] rounded-3xl border-2 p-4 transition-all",
         containerStyles[status],
       )}
-      title={tooltip}
       data-testid="external-endpoint-node"
       data-status={status}
     >
@@ -147,8 +149,9 @@ export function ExternalEndpointNode({
           <div className="text-[10px] uppercase tracking-widest text-foreground-subtle font-semibold">
             partner · api externa
           </div>
-          <div className="text-sm font-bold text-foreground leading-tight mt-0.5">
-            {label}
+          <div className="mt-0.5 flex items-start gap-2 text-sm font-bold leading-tight text-foreground">
+            <span>{label}</span>
+            <HelpMark />
           </div>
         </div>
       </div>
@@ -183,6 +186,7 @@ export function ExternalEndpointNode({
         </div>
       )}
     </motion.div>
+    </HoverTip>
   );
 }
 
