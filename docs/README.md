@@ -1,5 +1,7 @@
 # LiverFlow — Documentación Técnica y Funcional del Prototipo
 
+> **Para trabajar en el proyecto, usa la [wiki](wiki/README.md).** Estos capítulos son la presentación del prototipo del 4 de noviembre de 2026 y no se actualizan: describen 6 listeners de Pub/Sub (hoy son 9) y el compiler en el puerto 8080 (hoy 8087).
+
 Bienvenido al repositorio documental de **LiverFlow**, el prototipo funcional de observabilidad, trazabilidad y monitoreo en tiempo real para el pipeline asíncrono de ingesta de entidades de **Servicios Retail** hacia el sistema de punto de venta **Enactor (Estate Manager)**.
 
 ---
